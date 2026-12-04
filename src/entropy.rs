@@ -1,16 +1,25 @@
 //! Livello 4 (SPEC §7.1): dati di blocco in colonne, ogni colonna codificata con `huffman`.
+//! I numeri (int, date UTC, float) seguono le regole di delta e piani di byte.
 use crate::huffman::{put_stream, read_stream};
 use crate::value::{Error, PARAM_EXT};
-use crate::wire::{put_varint, Reader};
+use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
 use ahash::AHashMap;
 
 /// Profondità massima di annidamento dei valori.
 const MAX_DEPTH: usize = 512;
 
-/// Sorgente dei byte percorsi dalla grammatica: in compressione legge i dati,
-/// in decompressione legge dai flussi. Ogni byte passa da qui, col flusso corrente.
+/// Marcatore del delta di un int (tag `D0`) e di una data UTC (tag `D1`), solo nei dati impacchettati.
+const MARK_INT: u8 = 0xD0;
+const MARK_DATE: u8 = 0xD1;
+
+/// Sorgente dei byte percorsi dalla grammatica. In compressione `get` legge da `data` e
+/// `put` scrive nel flusso indicato; in decompressione `get` legge dal flusso indicato e
+/// `put` scrive in uscita (il flusso indicato è ignorato da chi scrive in uscita).
 trait Sink {
-    fn byte(&mut self, stream: usize) -> Result<u8, Error>;
+    /// `true` in compressione: i numeri si leggono da `data` e si scrivono come delta.
+    const PACKING: bool;
+    fn get(&mut self, stream: usize) -> Result<u8, Error>;
+    fn put(&mut self, stream: usize, b: u8);
 }
 
 struct PackSink<'a> {
@@ -20,16 +29,21 @@ struct PackSink<'a> {
 }
 
 impl Sink for PackSink<'_> {
-    fn byte(&mut self, stream: usize) -> Result<u8, Error> {
+    const PACKING: bool = true;
+
+    fn get(&mut self, _stream: usize) -> Result<u8, Error> {
         // i dati vengono dal nostro encoder: se finiscono prima, sono malformati
         let b = *self.data.get(self.pos).expect("entropy::pack: dati troncati");
         self.pos += 1;
-        // gli id di colonna crescono di uno alla volta
+        Ok(b)
+    }
+
+    fn put(&mut self, stream: usize, b: u8) {
+        // gli id di flusso crescono di uno alla volta
         while self.streams.len() <= stream {
             self.streams.push(Vec::new());
         }
         self.streams[stream].push(b);
-        Ok(b)
     }
 }
 
@@ -39,28 +53,51 @@ struct UnpackSink {
 }
 
 impl Sink for UnpackSink {
-    fn byte(&mut self, stream: usize) -> Result<u8, Error> {
+    const PACKING: bool = false;
+
+    fn get(&mut self, stream: usize) -> Result<u8, Error> {
         let s = self.streams.get_mut(stream).ok_or(Error::BadBlock)?;
-        let b = s.next().ok_or(Error::Eof)?;
+        s.next().ok_or(Error::Eof)
+    }
+
+    fn put(&mut self, _stream: usize, b: u8) {
         self.out.push(b);
-        Ok(b)
     }
 }
 
+/// Inverso dello zigzag usato da `put_zvarint`.
+fn unzigzag(z: u64) -> i64 {
+    ((z >> 1) as i64) ^ -((z & 1) as i64)
+}
+
 /// Percorre la grammatica di §6 per `roots` valori radice, assegnando le colonne di §7.1.
-/// È l'unica logica di pack e unpack: ogni byte passa da `Sink::byte`.
+/// È l'unica logica di pack e unpack: ogni byte passa da `Sink`.
 struct Walker<'a, S> {
     sink: S,
     shape_lens: &'a [usize],
     /// colonna di ogni coppia (forma, campo)
     ids: AHashMap<(usize, usize), usize>,
+    /// flusso piano di ogni coppia (flusso, posizione del byte)
+    planes: AHashMap<(usize, usize), usize>,
+    /// ultimo int di ogni flusso (§7.1), `0` all'inizio del blocco
+    prec_int: AHashMap<usize, i64>,
+    /// ultima data UTC di ogni flusso (§7.1), `0` all'inizio del blocco
+    prec_date: AHashMap<usize, i64>,
     /// primo id libero: il flusso 0 esiste sempre
     next: usize,
 }
 
 impl<'a, S: Sink> Walker<'a, S> {
     fn new(sink: S, shape_lens: &'a [usize]) -> Self {
-        Walker { sink, shape_lens, ids: AHashMap::new(), next: 1 }
+        Walker {
+            sink,
+            shape_lens,
+            ids: AHashMap::new(),
+            planes: AHashMap::new(),
+            prec_int: AHashMap::new(),
+            prec_date: AHashMap::new(),
+            next: 1,
+        }
     }
 
     fn roots(&mut self, roots: u64) -> Result<(), Error> {
@@ -81,11 +118,25 @@ impl<'a, S: Sink> Walker<'a, S> {
         id
     }
 
-    /// Varint LEB128, come `Reader::varint`.
-    fn varint(&mut self, stream: usize) -> Result<u64, Error> {
+    /// Flusso piano del byte `k` del flusso `s`: assegnato alla prima comparsa, come le colonne.
+    fn plane(&mut self, s: usize, k: usize) -> usize {
+        if let Some(&id) = self.planes.get(&(s, k)) {
+            return id;
+        }
+        let id = self.next;
+        self.planes.insert((s, k), id);
+        self.next += 1;
+        id
+    }
+
+    /// Varint LEB128 letto dal flusso; con `copy` ogni byte passa anche in uscita.
+    fn varint(&mut self, stream: usize, copy: bool) -> Result<u64, Error> {
         let mut v: u64 = 0;
         for i in 0..10 {
-            let b = self.sink.byte(stream)?;
+            let b = self.sink.get(stream)?;
+            if copy {
+                self.sink.put(stream, b);
+            }
             v |= ((b & 0x7F) as u64) << (7 * i);
             if b & 0x80 == 0 {
                 return Ok(v);
@@ -95,14 +146,114 @@ impl<'a, S: Sink> Walker<'a, S> {
     }
 
     /// Parametro del tag: diretto se < 15, altrimenti varint.
-    fn param(&mut self, stream: usize, low: u8) -> Result<u64, Error> {
-        if low < PARAM_EXT { Ok(low as u64) } else { self.varint(stream) }
+    fn param(&mut self, stream: usize, low: u8, copy: bool) -> Result<u64, Error> {
+        if low < PARAM_EXT { Ok(low as u64) } else { self.varint(stream, copy) }
     }
 
-    /// `n` byte di payload (stringhe, bytes, mantissa, float).
+    /// `n` byte di payload (stringhe, bytes, mantissa), copiati nel flusso.
     fn payload(&mut self, stream: usize, n: u64) -> Result<(), Error> {
         for _ in 0..n {
-            self.sink.byte(stream)?;
+            let b = self.sink.get(stream)?;
+            self.sink.put(stream, b);
+        }
+        Ok(())
+    }
+
+    /// Scrive in uscita (decompressione) o nel flusso (compressione) il tag minimo di §6.
+    fn emit_tag(&mut self, stream: usize, ty: u8, n: u64) {
+        let mut buf = Vec::new();
+        put_tag(&mut buf, ty, n);
+        self.put_all(stream, &buf);
+    }
+
+    fn put_all(&mut self, stream: usize, buf: &[u8]) {
+        for &b in buf {
+            self.sink.put(stream, b);
+        }
+    }
+
+    /// Compressione: scrive il marcatore seguito dal delta come zvarint, i cui byte vanno ai piani.
+    fn put_delta(&mut self, stream: usize, marker: u8, delta: i64) {
+        self.sink.put(stream, marker);
+        let mut buf = Vec::new();
+        put_zvarint(&mut buf, delta);
+        for (k, &b) in buf.iter().enumerate() {
+            let p = self.plane(stream, k);
+            self.sink.put(p, b);
+        }
+    }
+
+    /// Decompressione: legge il delta dai piani del flusso, byte `k` dal piano `p(stream, k)`.
+    fn read_delta(&mut self, stream: usize) -> Result<i64, Error> {
+        let mut z: u64 = 0;
+        for k in 0..10 {
+            let p = self.plane(stream, k);
+            let b = self.sink.get(p)?;
+            z |= ((b & 0x7F) as u64) << (7 * k);
+            if b & 0x80 == 0 {
+                return Ok(unzigzag(z));
+            }
+        }
+        Err(Error::BadVarint)
+    }
+
+    /// Compressione: int (tag `1x`/`2x`). Se il valore sta in i64 va come delta,
+    /// altrimenti resta con la codifica originale. Decompressione: int grezzo.
+    fn int(&mut self, stream: usize, ty: u8, low: u8) -> Result<(), Error> {
+        let n = self.param(stream, low, false)?;
+        if !S::PACKING {
+            self.emit_tag(stream, ty, n);
+            return Ok(());
+        }
+        match (ty, i64::try_from(n)) {
+            (1, Ok(v)) => self.int_delta(stream, v),
+            (2, Ok(x)) => self.int_delta(stream, !x),
+            _ => self.emit_tag(stream, ty, n),
+        }
+        Ok(())
+    }
+
+    /// Compressione: int come delta rispetto all'ultimo int del flusso.
+    fn int_delta(&mut self, stream: usize, v: i64) {
+        let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
+        self.prec_int.insert(stream, v);
+        self.put_delta(stream, MARK_INT, v.wrapping_sub(prec));
+    }
+
+    /// Compressione: data istante UTC (`B0`) come delta in microsecondi.
+    fn date_utc(&mut self, stream: usize) -> Result<(), Error> {
+        let us = unzigzag(self.varint(stream, false)?);
+        let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
+        self.prec_date.insert(stream, us);
+        self.put_delta(stream, MARK_DATE, us.wrapping_sub(prec));
+        Ok(())
+    }
+
+    /// Decompressione: ricostruisce int (`D0`) o data UTC (`D1`) e li riscrive in §6 minimo.
+    fn marker(&mut self, stream: usize, tag: u8) -> Result<(), Error> {
+        match tag & 0x0F {
+            0 => {
+                let delta = self.read_delta(stream)?;
+                let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
+                let v = prec.wrapping_add(delta);
+                self.prec_int.insert(stream, v);
+                if v >= 0 {
+                    self.emit_tag(stream, 1, v as u64);
+                } else {
+                    self.emit_tag(stream, 2, (!v) as u64);
+                }
+            }
+            1 => {
+                let delta = self.read_delta(stream)?;
+                let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
+                let us = prec.wrapping_add(delta);
+                self.prec_date.insert(stream, us);
+                self.sink.put(stream, 0xB0);
+                let mut buf = Vec::new();
+                put_zvarint(&mut buf, us);
+                self.put_all(stream, &buf);
+            }
+            _ => return Err(Error::BadTag(tag)),
         }
         Ok(())
     }
@@ -112,27 +263,39 @@ impl<'a, S: Sink> Walker<'a, S> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
-        let tag = self.sink.byte(stream)?;
+        let tag = self.sink.get(stream)?;
         let (ty, low) = (tag >> 4, tag & 0x0F);
+        // numeri: il tag scritto dipende dal verso, lo gestisce il ramo
+        match ty {
+            0x1 | 0x2 => return self.int(stream, ty, low),
+            0xB if low == 0 && S::PACKING => return self.date_utc(stream),
+            0xD if !S::PACKING => return self.marker(stream, tag),
+            _ => {}
+        }
+        // gli altri tag passano nel flusso così come sono
+        self.sink.put(stream, tag);
         match ty {
             // costanti: null, false, true
             0x0 if low <= 2 => {}
-            // int >= 0 e int < 0
-            0x1 | 0x2 => {
-                self.param(stream, low)?;
+            // float: il payload va nei piani, byte k nel piano p(S, k)
+            0x3 if low <= 1 => {
+                let n = if low == 0 { 4 } else { 8 };
+                for k in 0..n {
+                    let p = self.plane(stream, k);
+                    let b = self.sink.get(p)?;
+                    self.sink.put(p, b);
+                }
             }
-            // float: f32 o f64
-            0x3 if low <= 1 => self.payload(stream, if low == 0 { 4 } else { 8 })?,
             // string letterale e bytes
             0x4 | 0x6 => {
-                let n = self.param(stream, low)?;
+                let n = self.param(stream, low, true)?;
                 self.payload(stream, n)?;
             }
             // string tokenizzata: parti token (pari) o letterale (dispari)
             0x5 => {
-                let parts = self.param(stream, low)?;
+                let parts = self.param(stream, low, true)?;
                 for _ in 0..parts {
-                    let p = self.varint(stream)?;
+                    let p = self.varint(stream, true)?;
                     if p & 1 == 1 {
                         self.payload(stream, (p - 1) / 2)?;
                     }
@@ -140,22 +303,22 @@ impl<'a, S: Sink> Walker<'a, S> {
             }
             // list
             0x7 => {
-                let n = self.param(stream, low)?;
+                let n = self.param(stream, low, true)?;
                 for _ in 0..n {
                     self.value(stream, depth + 1)?;
                 }
             }
             // map libera: indice chiave e valore
             0x8 => {
-                let n = self.param(stream, low)?;
+                let n = self.param(stream, low, true)?;
                 for _ in 0..n {
-                    self.varint(stream)?;
+                    self.varint(stream, true)?;
                     self.value(stream, depth + 1)?;
                 }
             }
             // oggetto con forma: ogni campo va nella sua colonna
             0x9 => {
-                let s = self.param(stream, low)?;
+                let s = self.param(stream, low, true)?;
                 if s >= self.shape_lens.len() as u64 {
                     return Err(Error::BadIndex);
                 }
@@ -167,7 +330,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             }
             // riferimento a valore
             0xA => {
-                self.param(stream, low)?;
+                self.param(stream, low, true)?;
             }
             // date: zvarint/varint, con 1 o 2 numeri a seconda del sottotipo
             0xB => {
@@ -177,19 +340,19 @@ impl<'a, S: Sink> Walker<'a, S> {
                     _ => return Err(Error::BadTag(tag)),
                 };
                 for _ in 0..n {
-                    self.varint(stream)?;
+                    self.varint(stream, true)?;
                 }
             }
             // decimal: mantissa (zvarint o byte) e scala
             0xC => match low {
                 0 => {
-                    self.varint(stream)?;
-                    self.varint(stream)?;
+                    self.varint(stream, true)?;
+                    self.varint(stream, true)?;
                 }
                 1 => {
-                    let n = self.varint(stream)?;
+                    let n = self.varint(stream, true)?;
                     self.payload(stream, n)?;
-                    self.varint(stream)?;
+                    self.varint(stream, true)?;
                 }
                 _ => return Err(Error::BadTag(tag)),
             },
@@ -285,6 +448,19 @@ mod tests {
         d
     }
 
+    /// Int, date UTC, float e decimal in una lista di 4 valori.
+    fn numeric_sample() -> Vec<u8> {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 4);
+        put_tag(&mut d, 1, 1000);
+        put_tag(&mut d, 2, 5);
+        put_tag(&mut d, 0xB, 0);
+        put_zvarint(&mut d, 1_700_000_000_000_000);
+        put_tag(&mut d, 3, 1);
+        d.extend_from_slice(&0x7FF8_0000_0000_1234u64.to_le_bytes());
+        d
+    }
+
     #[test]
     fn empty() {
         let packed = roundtrip(&[], 0, &[]);
@@ -316,15 +492,16 @@ mod tests {
         put_tag(&mut d, 0xA, 0);
         put_tag(&mut d, 0xA, 40);
         let packed = roundtrip(&d, 1, &[]);
-        assert_eq!(stream_count(&packed), 1);
+        // flusso 0, poi piani (0,0)…(0,7) per i delta degli int e i payload dei float
+        assert_eq!(stream_count(&packed), 9);
     }
 
     #[test]
     fn shapes_nested_columns() {
         let d = shapes_sample();
         let packed = roundtrip(&d, 1, SHAPES);
-        // flusso 0, poi colonne (0,0) (0,1) (0,2) (1,0) (1,1)
-        assert_eq!(stream_count(&packed), 6);
+        // flusso 0, colonne (0,0) (0,1) (0,2) (1,0) (1,1), piani dei delta di (0,0) e (1,0)
+        assert_eq!(stream_count(&packed), 8);
     }
 
     #[test]
@@ -335,7 +512,8 @@ mod tests {
         put_tag(&mut d, 9, 15);
         put_tag(&mut d, 1, 3);
         let packed = roundtrip(&d, 1, &shapes);
-        assert_eq!(stream_count(&packed), 2);
+        // flusso 0, colonna del campo, piano del delta
+        assert_eq!(stream_count(&packed), 3);
     }
 
     #[test]
@@ -355,7 +533,8 @@ mod tests {
         put_tag(&mut d, 4, 1);
         d.push(b'x');
         let packed = roundtrip(&d, 1, &[2]);
-        assert_eq!(stream_count(&packed), 3);
+        // flusso 0, due colonne, piano del delta della prima colonna
+        assert_eq!(stream_count(&packed), 4);
     }
 
     #[test]
@@ -393,6 +572,55 @@ mod tests {
         d.extend_from_slice(&[0xFF, 0x01, 0x02]);
         put_varint(&mut d, 2);
         roundtrip(&d, 1, &[]);
+    }
+
+    #[test]
+    fn utc_dates_roundtrip() {
+        let mut d = Vec::new();
+        for us in [0i64, 1_700_000_000_000_000, -5, 1_700_000_000_000_001, i64::MIN, i64::MAX] {
+            put_tag(&mut d, 0xB, 0);
+            put_zvarint(&mut d, us);
+        }
+        roundtrip(&d, 6, &[]);
+    }
+
+    #[test]
+    fn int_extremes_roundtrip() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 1, i64::MAX as u64);
+        put_tag(&mut d, 2, i64::MAX as u64); // i64::MIN
+        put_tag(&mut d, 1, u64::MAX); // fuori da i64: byte originali
+        put_tag(&mut d, 2, u64::MAX); // -2^64: fuori da i64
+        put_tag(&mut d, 1, 0);
+        put_tag(&mut d, 2, 0);
+        roundtrip(&d, 6, &[]);
+    }
+
+    #[test]
+    fn float_column_roundtrip_nan_bits() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 4);
+        put_tag(&mut d, 3, 0);
+        d.extend_from_slice(&f32::NAN.to_bits().to_le_bytes());
+        put_tag(&mut d, 3, 1);
+        d.extend_from_slice(&0x7FF8_0000_0000_1234u64.to_le_bytes());
+        put_tag(&mut d, 3, 1);
+        d.extend_from_slice(&f64::NEG_INFINITY.to_bits().to_le_bytes());
+        put_tag(&mut d, 3, 0);
+        d.extend_from_slice(&1.5f32.to_bits().to_le_bytes());
+        roundtrip(&d, 1, &[]);
+    }
+
+    #[test]
+    fn increasing_ids_pack_small() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 1000);
+        for i in 1..=1000u64 {
+            put_tag(&mut d, 9, 0);
+            put_tag(&mut d, 1, i);
+        }
+        let packed = roundtrip(&d, 1, &[1]);
+        assert!(packed.len() < 1000 * 2);
     }
 
     #[test]
@@ -448,6 +676,14 @@ mod tests {
     }
 
     #[test]
+    fn reserved_marker_is_rejected() {
+        let mut packed = Vec::new();
+        put_varint(&mut packed, 1);
+        put_stream(&mut packed, &[0xD2]);
+        assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadTag(0xD2))));
+    }
+
+    #[test]
     fn trailing_bytes_are_rejected() {
         let mut packed = pack(&[0x01], 1, &[]);
         packed.push(0);
@@ -466,6 +702,22 @@ mod tests {
                 let mut p = packed.clone();
                 p[i] ^= x;
                 let _ = unpack(&p, 1, SHAPES);
+            }
+        }
+    }
+
+    #[test]
+    fn numeric_truncations_and_flips_never_panic() {
+        let d = numeric_sample();
+        let packed = roundtrip(&d, 1, &[]);
+        for n in 0..packed.len() {
+            let _ = unpack(&packed[..n], 1, &[]);
+        }
+        for i in 0..packed.len() {
+            for x in [0x01u8, 0x80, 0xFF] {
+                let mut p = packed.clone();
+                p[i] ^= x;
+                let _ = unpack(&p, 1, &[]);
             }
         }
     }
