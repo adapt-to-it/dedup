@@ -26,6 +26,8 @@ struct PackSink<'a> {
     data: &'a [u8],
     pos: usize,
     streams: Vec<Vec<u8>>,
+    /// flusso logico → fisico; vuota = identità
+    map: Vec<usize>,
 }
 
 impl Sink for PackSink<'_> {
@@ -39,6 +41,7 @@ impl Sink for PackSink<'_> {
     }
 
     fn put(&mut self, stream: usize, b: u8) {
+        let stream = if self.map.is_empty() { stream } else { self.map[stream] };
         // gli id di flusso crescono di uno alla volta
         while self.streams.len() <= stream {
             self.streams.push(Vec::new());
@@ -49,6 +52,8 @@ impl Sink for PackSink<'_> {
 
 struct UnpackSink {
     streams: Vec<std::vec::IntoIter<u8>>,
+    /// flusso logico → fisico; vuota = identità
+    map: Vec<usize>,
     out: Vec<u8>,
 }
 
@@ -56,6 +61,7 @@ impl Sink for UnpackSink {
     const PACKING: bool = false;
 
     fn get(&mut self, stream: usize) -> Result<u8, Error> {
+        let stream = if self.map.is_empty() { stream } else { *self.map.get(stream).ok_or(Error::BadBlock)? };
         let s = self.streams.get_mut(stream).ok_or(Error::BadBlock)?;
         s.next().ok_or(Error::Eof)
     }
@@ -393,17 +399,51 @@ impl<'a, S: Sink> Walker<'a, S> {
     }
 }
 
-/// Impacchetta i dati di un blocco (§6) contenente `roots` valori radice.
-/// `shape_lens[s]` = numero di campi della forma `s` nello spazio di indici combinato (globale + Δ).
-pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
-    let sink = PackSink { data, pos: 0, streams: vec![Vec::new()] };
+/// Flussi logici più corti di così vanno nel flusso comune (§7.1, non normativo).
+const MERGE_BELOW: usize = 8192;
+
+/// Percorre i dati e li distribuisce nei flussi; `map` vuota = flussi logici.
+fn route(data: &[u8], roots: u64, shape_lens: &[usize], map: Vec<usize>) -> (Vec<Vec<u8>>, usize) {
+    let sink = PackSink { data, pos: 0, streams: vec![Vec::new()], map };
     let mut w = Walker::new(sink, shape_lens);
     w.roots(roots).expect("entropy::pack: dati malformati");
     assert_eq!(w.sink.pos, data.len(), "entropy::pack: byte residui");
+    (w.sink.streams, w.next)
+}
+
+/// Impacchetta i dati di un blocco (§6) contenente `roots` valori radice.
+/// `shape_lens[s]` = numero di campi della forma `s` nello spazio di indici combinato (globale + Δ).
+pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
+    let (logical, count) = route(data, roots, shape_lens, Vec::new());
+    let merged: Vec<bool> = (0..count).map(|i| logical.get(i).map_or(0, |s| s.len()) < MERGE_BELOW).collect();
+    let k = merged.iter().filter(|&&m| m).count();
     let mut out = Vec::new();
-    put_varint(&mut out, w.sink.streams.len() as u64);
+    let streams = if k >= 2 {
+        put_varint(&mut out, (count as u64) << 1 | 1);
+        let mut bits = vec![0u8; count.div_ceil(8)];
+        let common = count - k;
+        let (mut map, mut next) = (Vec::with_capacity(count), 0);
+        for (i, &m) in merged.iter().enumerate() {
+            if m {
+                bits[i / 8] |= 1 << (i % 8);
+                map.push(common);
+            } else {
+                map.push(next);
+                next += 1;
+            }
+        }
+        out.extend_from_slice(&bits);
+        let (mut phys, _) = route(data, roots, shape_lens, map);
+        phys.resize(common + 1, Vec::new());
+        phys
+    } else {
+        put_varint(&mut out, (count as u64) << 1);
+        let mut logical = logical;
+        logical.resize(count, Vec::new());
+        logical
+    };
     let mut lz = crate::lz::LzEncoder::new();
-    for s in &w.sink.streams {
+    for s in &streams {
         put_stream(&mut out, s, &mut lz);
     }
     out
@@ -412,18 +452,43 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
 /// Inverso di `pack`: restituisce esattamente i byte originali dei dati.
 pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>, Error> {
     let mut r = Reader::new(packed);
-    let count = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
+    let head = r.varint()?;
+    let count = usize::try_from(head >> 1).map_err(|_| Error::BadBlock)?;
+    let mut map = Vec::new();
+    let physical = if head & 1 == 1 {
+        let bits = r.take(count.checked_add(7).ok_or(Error::BadBlock)? / 8)?;
+        let mut next = 0;
+        for i in 0..count {
+            if bits[i / 8] >> (i % 8) & 1 == 0 {
+                map.push(next);
+                next += 1;
+            } else {
+                map.push(usize::MAX);
+            }
+        }
+        let k = count - next;
+        let padding = if count % 8 == 0 { 0 } else { bits[count / 8] >> (count % 8) };
+        if k == 0 || padding != 0 {
+            return Err(Error::BadBlock);
+        }
+        for m in map.iter_mut().filter(|m| **m == usize::MAX) {
+            *m = next;
+        }
+        next + 1
+    } else {
+        count
+    };
     let mut streams = Vec::new();
     let mut hist = Vec::new();
-    for _ in 0..count {
+    for _ in 0..physical {
         streams.push(read_stream(&mut r, &mut hist)?.into_iter());
     }
     if r.remaining() != 0 {
         return Err(Error::BadBlock);
     }
-    let mut w = Walker::new(UnpackSink { streams, out: Vec::new() }, shape_lens);
+    let mut w = Walker::new(UnpackSink { streams, map, out: Vec::new() }, shape_lens);
     w.roots(roots)?;
-    // ogni flusso consumato per intero, e tanti flussi quanti ne usa la grammatica
+    // ogni flusso consumato per intero, e tanti flussi logici quanti ne usa la grammatica
     if w.next != count || w.sink.streams.iter().any(|s| !s.as_slice().is_empty()) {
         return Err(Error::BadBlock);
     }
@@ -449,7 +514,7 @@ mod tests {
     }
 
     fn stream_count(packed: &[u8]) -> u64 {
-        Reader::new(packed).varint().unwrap()
+        Reader::new(packed).varint().unwrap() >> 1
     }
 
     /// Forme 0 (3 campi) e 1 (2 campi); la forma 1 è annidata nel campo 2 della forma 0.
@@ -497,7 +562,7 @@ mod tests {
     #[test]
     fn empty() {
         let packed = roundtrip(&[], 0, &[]);
-        assert_eq!(packed, vec![1, 0, 0]);
+        assert_eq!(packed, vec![2, 0, 0]);
     }
 
     #[test]
@@ -690,7 +755,7 @@ mod tests {
         let mut d = vec![0x71; 600];
         d.push(0x00);
         let mut packed = Vec::new();
-        put_varint(&mut packed, 1);
+        put_varint(&mut packed, 2);
         put_stream(&mut packed, &d, &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
@@ -698,7 +763,7 @@ mod tests {
     #[test]
     fn shape_index_out_of_range_is_rejected() {
         let mut packed = Vec::new();
-        put_varint(&mut packed, 1);
+        put_varint(&mut packed, 2);
         put_stream(&mut packed, &[0x90], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadIndex)));
     }
@@ -706,7 +771,7 @@ mod tests {
     #[test]
     fn stream_count_mismatch_is_rejected() {
         let mut packed = Vec::new();
-        put_varint(&mut packed, 2);
+        put_varint(&mut packed, 4);
         put_stream(&mut packed, &[0x01], &mut crate::lz::LzEncoder::new());
         put_stream(&mut packed, &[], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
@@ -715,7 +780,7 @@ mod tests {
     #[test]
     fn unconsumed_stream_is_rejected() {
         let mut packed = Vec::new();
-        put_varint(&mut packed, 1);
+        put_varint(&mut packed, 2);
         put_stream(&mut packed, &[0x01, 0x02], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
@@ -723,7 +788,7 @@ mod tests {
     #[test]
     fn reserved_marker_is_rejected() {
         let mut packed = Vec::new();
-        put_varint(&mut packed, 1);
+        put_varint(&mut packed, 2);
         put_stream(&mut packed, &[0xD2], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadTag(0xD2))));
     }
@@ -765,5 +830,37 @@ mod tests {
                 let _ = unpack(&p, 1, &[]);
             }
         }
+    }
+
+    #[test]
+    fn merged_streams_roundtrip_and_bad_maps() {
+        // 40 forme da un campo intero: 40 colonne piccole, quasi tutte unite nel flusso comune
+        let shapes = vec![1usize; 40];
+        let mut d = Vec::new();
+        crate::wire::put_tag(&mut d, 0, 0); // placeholder sovrascritto sotto
+        d.clear();
+        crate::wire::put_tag(&mut d, 0x7, 40); // lista di 40
+        for s in 0..40u64 {
+            crate::wire::put_tag(&mut d, 0x9, s);
+            crate::wire::put_tag(&mut d, 0x1, s * 3);
+        }
+        let packed = pack(&d, 1, &shapes);
+        assert_eq!(Reader::new(&packed).varint().unwrap() & 1, 1, "unione attesa");
+        assert_eq!(unpack(&packed, 1, &shapes).unwrap(), d);
+        // mappa senza bit a 1, o con bit di riempimento a 1: rifiutata
+        let mut bad = Vec::new();
+        put_varint(&mut bad, 1 << 1 | 1);
+        bad.push(0);
+        put_stream(&mut bad, &[0x01], &mut crate::lz::LzEncoder::new());
+        assert!(matches!(unpack(&bad, 1, &[]), Err(Error::BadBlock)));
+        let mut bad = Vec::new();
+        put_varint(&mut bad, 1 << 1 | 1);
+        bad.push(0b11);
+        put_stream(&mut bad, &[0x01], &mut crate::lz::LzEncoder::new());
+        assert!(matches!(unpack(&bad, 1, &[]), Err(Error::BadBlock)));
+        // intestazione enorme: errore, nessuna allocazione
+        let mut bad = Vec::new();
+        put_varint(&mut bad, u64::MAX);
+        assert!(unpack(&bad, 1, &[]).is_err());
     }
 }

@@ -250,8 +250,11 @@ Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricost
 
 | Campo | Contenuto |
 |---|---|
-| numero di flussi | varint |
-| per ogni flusso | lunghezza originale (varint) · modo (1 byte) · corpo |
+| intestazione | varint `L·2 + u`: `L` = flussi logici (colonne e piani di §7.1), `u` = 1 se alcuni sono uniti |
+| mappa di unione | solo se `u = 1`: `⌈L/8⌉` byte, bit `i` (bit `i mod 8` del byte `i div 8`) = 1 se il flusso logico `i` è unito; almeno un bit a 1, bit oltre `L` a 0 |
+| per ogni flusso fisico | lunghezza originale (varint) · modo (1 byte) · corpo |
+
+Senza unione i flussi fisici sono i flussi logici, nello stesso ordine. Con l'unione i flussi fisici sono i logici non uniti, nel loro ordine, seguiti da un solo flusso *comune*: tutti i byte dei flussi uniti vanno nel comune, nell'ordine in cui la percorsa li scrive (quindi interfogliati). Chi spacchetta legge ogni flusso unito dal comune, nello stesso ordine. L'encoder unisce i flussi piccoli, dove la tabella Huffman e l'intestazione pesano più dei dati (non normativo).
 
 | Modo | Corpo |
 |---|---|
