@@ -788,7 +788,8 @@ mod tests {
         if opts.tokens {
             // Il vocabolario può cambiare (potatura): si chiede il giro completo e di non pesare di più.
             let back = crate::decode::decode(&fast).expect("decodifica");
-            assert!(back == roots, "giro completo fallito con {opts:?}");
+            // Confronto sui byte ricodificati: NaN != NaN come Value.
+            assert!(encode(&back, opts) == fast, "giro completo fallito con {opts:?}");
             assert!(fast.len() <= reference.len(), "più pesante del riferimento con {opts:?}: {} > {}", fast.len(), reference.len());
         } else {
             assert!(fast == reference, "byte diversi dal riferimento con {opts:?}");
