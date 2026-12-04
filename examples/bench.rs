@@ -116,7 +116,7 @@ impl Rng {
     }
 }
 
-fn users(n: usize) -> Vec<Json> {
+pub fn users(n: usize) -> Vec<Json> {
     let mut rng = Rng(SEED ^ 1);
     (1..=n)
         .map(|id| {
@@ -146,7 +146,7 @@ fn users(n: usize) -> Vec<Json> {
         .collect()
 }
 
-fn orders(n: usize) -> Vec<Json> {
+pub fn orders(n: usize) -> Vec<Json> {
     let mut rng = Rng(SEED ^ 2);
     (1..=n)
         .map(|id| {
@@ -187,7 +187,7 @@ fn orders(n: usize) -> Vec<Json> {
         .collect()
 }
 
-fn logs(n: usize) -> Vec<Json> {
+pub fn logs(n: usize) -> Vec<Json> {
     let mut rng = Rng(SEED ^ 3);
     (0..n)
         .map(|_| {
@@ -210,7 +210,7 @@ fn logs(n: usize) -> Vec<Json> {
 }
 
 /// Converte un valore JSON nel modello di deDUP: interi in Int, altri numeri in Float, oggetti con ordine delle chiavi.
-fn to_dedup(v: &Json) -> Value {
+pub fn to_dedup(v: &Json) -> Value {
     match v {
         Json::Null => Value::Null,
         Json::Bool(b) => Value::Bool(*b),

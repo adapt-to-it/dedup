@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 ahash = "0.8"
 crc32c = "0.6"
+aho-corasick = "1"
 
 [dev-dependencies]
 serde = "1"

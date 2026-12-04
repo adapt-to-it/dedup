@@ -8,3 +8,7 @@ pub mod encode;
 pub use decode::{decode, decode_block};
 pub use encode::{encode, EncodeOptions};
 pub use value::{Date, Decimal, Error, Legend, Value};
+#[cfg(test)]
+pub(crate) mod encode_ref;
+#[cfg(test)]
+pub(crate) mod tokens_ref;
