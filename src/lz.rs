@@ -72,6 +72,7 @@ impl LzEncoder {
         let mut match_lens = Vec::new();
         let mut codes = Vec::new();
         let mut nseq: u64 = 0;
+        let mut extra = BitWriter::default();
         let mut pos = start;
         let mut lit_start = start;
         let mut misses: usize = 0;
@@ -103,9 +104,9 @@ impl LzEncoder {
                 self.index(p);
             }
             lits.extend_from_slice(&self.buf[lit_start..pos]);
-            put_varint(&mut lit_lens, (pos - lit_start) as u64);
-            put_varint(&mut match_lens, (cur.len - MIN_MATCH) as u64);
-            put_varint(&mut codes, cur.code);
+            put_code(&mut lit_lens, &mut extra, (pos - lit_start) as u64);
+            put_code(&mut match_lens, &mut extra, (cur.len - MIN_MATCH) as u64);
+            put_code(&mut codes, &mut extra, cur.code);
             rep_update(&mut rep, cur.code);
             nseq += 1;
             pos += cur.len;
@@ -122,6 +123,9 @@ impl LzEncoder {
         put_basic(&mut out, &lit_lens);
         put_basic(&mut out, &match_lens);
         put_basic(&mut out, &codes);
+        let extra = extra.finish();
+        put_varint(&mut out, extra.len() as u64);
+        out.extend_from_slice(&extra);
         Some(out)
     }
 
@@ -201,16 +205,16 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
     let lit_lens = read_basic(r)?;
     let match_lens = read_basic(r)?;
     let codes = read_basic(r)?;
-    let mut lr = Reader::new(&lit_lens);
-    let mut mr = Reader::new(&match_lens);
-    let mut cr = Reader::new(&codes);
+    let n_extra = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
+    let mut bits = BitReader { buf: r.take(n_extra)?, pos: 0 };
+    let (mut lr, mut mr, mut cr) = (codes_of(&lit_lens), codes_of(&match_lens), codes_of(&codes));
     let mut lit_pos = 0;
     let mut rep = REP_INIT;
     let start = hist.len();
     for _ in 0..nseq {
-        let lit_n = sub_len(&mut lr)?;
-        let match_n = sub_len(&mut mr)?;
-        let code = cr.varint().map_err(|_| Error::BadBlock)?;
+        let lit_n = to_usize(read_code(&mut lr, &mut bits)?)?;
+        let match_n = to_usize(read_code(&mut mr, &mut bits)?)?;
+        let code = read_code(&mut cr, &mut bits)?;
         let m_len = match_n.checked_add(MIN_MATCH).ok_or(Error::BadBlock)?;
         let produced = hist.len() - start;
         if lit_n > lits.len() - lit_pos
@@ -233,18 +237,108 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
     if lits.len() - lit_pos != len - (hist.len() - start) {
         return Err(Error::BadBlock);
     }
-    if lr.remaining() != 0 || mr.remaining() != 0 || cr.remaining() != 0 {
+    if lr.next().is_some() || mr.next().is_some() || cr.next().is_some() || !bits.at_end() {
         return Err(Error::BadBlock);
     }
     hist.extend_from_slice(&lits[lit_pos..]);
     Ok(())
 }
 
-/// Legge un varint da un sotto-flusso già completo: se manca o non sta in `usize`, il blocco è malformato.
-fn sub_len(r: &mut Reader) -> Result<usize, Error> {
-    let v = r.varint().map_err(|_| Error::BadBlock)?;
+/// Valore → (codice, numero di bit extra, bit extra), §7.1 *Codici con bit extra*.
+fn code_of(v: u64) -> (u8, u32, u64) {
+    if v < 16 {
+        return (v as u8, 0, 0);
+    }
+    let n = 63 - v.leading_zeros();
+    let t = (v >> (n - 1)) & 1;
+    ((16 + 2 * (n - 4) + t as u32) as u8, n - 1, v & ((1u64 << (n - 1)) - 1))
+}
+
+fn put_code(codes: &mut Vec<u8>, extra: &mut BitWriter, v: u64) {
+    let (c, n, x) = code_of(v);
+    codes.push(c);
+    extra.put(x, n);
+}
+
+fn codes_of(buf: &[u8]) -> std::slice::Iter<'_, u8> {
+    buf.iter()
+}
+
+fn read_code(codes: &mut std::slice::Iter<'_, u8>, bits: &mut BitReader) -> Result<u64, Error> {
+    let c = *codes.next().ok_or(Error::BadBlock)? as u32;
+    if c < 16 {
+        return Ok(c as u64);
+    }
+    let n = (c - 16) / 2 + 4;
+    if n > 63 {
+        return Err(Error::BadBlock);
+    }
+    let t = ((c - 16) & 1) as u64;
+    Ok((1u64 << n) | (t << (n - 1)) | bits.read(n - 1)?)
+}
+
+fn to_usize(v: u64) -> Result<usize, Error> {
     usize::try_from(v).map_err(|_| Error::BadBlock)
 }
+
+/// Bit extra, dal meno significativo.
+#[derive(Default)]
+struct BitWriter {
+    out: Vec<u8>,
+    acc: u64,
+    n: u32,
+}
+
+impl BitWriter {
+    fn put(&mut self, mut v: u64, mut n: u32) {
+        while n > 0 {
+            let take = n.min(32);
+            self.acc |= (v & ((1u64 << take) - 1)) << self.n;
+            self.n += take;
+            v = if take == 64 { 0 } else { v >> take };
+            n -= take;
+            while self.n >= 8 {
+                self.out.push(self.acc as u8);
+                self.acc >>= 8;
+                self.n -= 8;
+            }
+        }
+    }
+
+    fn finish(mut self) -> Vec<u8> {
+        if self.n > 0 {
+            self.out.push(self.acc as u8);
+        }
+        self.out
+    }
+}
+
+struct BitReader<'a> {
+    buf: &'a [u8],
+    pos: usize,
+}
+
+impl BitReader<'_> {
+    fn read(&mut self, n: u32) -> Result<u64, Error> {
+        let (mut v, mut got) = (0u64, 0u32);
+        while got < n {
+            let byte = *self.buf.get(self.pos / 8).ok_or(Error::BadBlock)? as u64;
+            let off = (self.pos % 8) as u32;
+            let take = (8 - off).min(n - got);
+            v |= ((byte >> off) & ((1 << take) - 1)) << got;
+            got += take;
+            self.pos += take as usize;
+        }
+        Ok(v)
+    }
+
+    /// Tutti i byte usati e riempimento dell'ultimo a zero.
+    fn at_end(&self) -> bool {
+        self.pos.div_ceil(8) == self.buf.len()
+            && (self.pos % 8 == 0 || self.buf[self.pos / 8] >> (self.pos % 8) == 0)
+    }
+}
+
 
 /// Aggiorna le distanze ripetute con il codice `code` (SPEC §7.1) e restituisce la distanza usata.
 fn rep_update(rep: &mut [usize; 3], code: u64) -> usize {
@@ -365,9 +459,29 @@ mod tests {
             read_basic(&mut r).ok().expect("sotto-flusso");
         }
         let codes = read_basic(&mut r).ok().expect("distanze");
-        let mut cr = Reader::new(&codes);
-        let small = (0..nseq).any(|_| cr.varint().ok().expect("codice") < 3);
-        assert!(small);
+        assert_eq!(codes.len() as u64, nseq);
+        assert!(codes.iter().any(|&c| c < 3));
+    }
+
+    #[test]
+    fn codes_with_extra_bits_roundtrip() {
+        let vals = [0u64, 1, 15, 16, 17, 23, 24, 31, 32, 1000, 65535, 1 << 40, u64::MAX >> 1, u64::MAX];
+        let mut w = BitWriter::default();
+        let mut codes = Vec::new();
+        for &v in &vals {
+            put_code(&mut codes, &mut w, v);
+        }
+        assert!(codes.iter().all(|&c| c <= 135));
+        let buf = w.finish();
+        let mut br = BitReader { buf: &buf, pos: 0 };
+        let mut it = codes_of(&codes);
+        for &v in &vals {
+            assert_eq!(read_code(&mut it, &mut br).unwrap(), v);
+        }
+        assert!(br.at_end());
+        // codice 136 o oltre: rifiutato
+        let mut it = [136u8].iter();
+        assert!(read_code(&mut it, &mut BitReader { buf: &[0; 16], pos: 0 }).is_err());
     }
 
     #[test]

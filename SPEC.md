@@ -261,9 +261,13 @@ Senza unione i flussi fisici sono i flussi logici, nello stesso ordine. Con l'un
 | `0` grezzo | i byte così come sono |
 | `1` Huffman | `n` simboli (varint, 1–256) · `n` coppie *(simbolo, lunghezza del codice 1–12)* · lunghezza in byte del flusso di bit (varint) · bit |
 | `2` costante | 1 byte, ripetuto per la lunghezza originale |
-| `3` LZ | numero di sequenze (varint) · 4 sotto-flussi nel formato di questa tabella, solo modi `0–2`: *letterali*, *lunghezze letterali*, *lunghezze match*, *distanze* |
+| `3` LZ | numero di sequenze (varint) · 4 sotto-flussi nel formato di questa tabella, solo modi `0–2`: *letterali*, *codici L*, *codici M*, *codici C* · bit extra (vedi *Modo LZ*) |
 
-**Modo LZ.** Il flusso è una serie di sequenze `(L, M, C)`: copia i prossimi `L` byte dal sotto-flusso *letterali*, poi copia `M + 4` byte a partire da `D` byte prima della posizione corrente (le copie possono sovrapporsi, come in LZ77). `L`, `M`, `C` sono varint, nell'ordine delle sequenze, ciascuno nel proprio sotto-flusso. Dopo l'ultima sequenza si copiano i letterali rimasti.
+**Modo LZ.** Il flusso è una serie di sequenze `(L, M, C)`: copia i prossimi `L` byte dal sotto-flusso *letterali*, poi copia `M + 4` byte a partire da `D` byte prima della posizione corrente (le copie possono sovrapporsi, come in LZ77). Dopo l'ultima sequenza si copiano i letterali rimasti.
+
+*Codici con bit extra.* Ogni valore `v` fra `L`, `M`, `C` si scrive come un byte di *codice* nel proprio sotto-flusso più alcuni *bit extra*: `v < 16` → codice `v`, nessun bit extra; altrimenti, con `n` = posizione del bit più alto di `v` (`n ≥ 4`) e `t` = il bit sotto di esso, codice `16 + 2·(n − 4) + t` e bit extra = gli `n − 1` bit bassi di `v`. I bit extra di tutte le sequenze stanno in un solo sotto-flusso di bit, nell'ordine delle sequenze e, per ogni sequenza, `L`, `M`, `C`; ogni valore dal bit meno significativo, i byte riempiti dal bit meno significativo. Codici oltre `16 + 2·59 + 1 = 135` sono errati.
+
+Corpo del modo `3`: numero di sequenze (varint) · sotto-flussi *letterali*, *codici L*, *codici M*, *codici C* (ciascuno con lunghezza originale, modo `0–2` e corpo) · lunghezza in byte dei bit extra (varint) · bit extra. Il decoder rifiuta bit extra non consumati, salvo il riempimento dell'ultimo byte, che deve essere zero.
 
 *Storia condivisa.* La posizione corrente si conta sulla concatenazione dei byte originali di tutti i flussi del blocco già decodificati (in ordine di id, qualunque sia il loro modo) seguita dal flusso in corso: `D` può risalire dentro i flussi precedenti. I sotto-flussi del modo LZ non fanno parte della storia.
 
