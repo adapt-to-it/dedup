@@ -1,5 +1,6 @@
 //! Scelta dei token e suddivisione delle stringhe (SPEC §5.4, §6.3, §13). Non normativo.
 use ahash::AHashMap;
+use aho_corasick::{AhoCorasick, MatchKind};
 use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,100 +15,125 @@ pub enum Part {
 pub struct Vocab {
     /// Token ordinati per numero di usi decrescente.
     pub tokens: Vec<String>,
-    /// Token → posizione in `tokens`.
-    index: AHashMap<String, u32>,
-    /// Lunghezza massima, in byte, di un token.
-    max_len: usize,
+    /// Automa per la ricerca dei token; assente se il vocabolario è vuoto.
+    ac: Option<AhoCorasick>,
 }
 
 /// `strings`: stringhe distinte con il numero di occorrenze nel messaggio.
 pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
-    let mut sorted: Vec<&str> = strings.iter().map(|(s, _)| *s).collect();
-    sorted.sort_unstable();
-    sorted.dedup();
+    // Pesi per stringa distinta: le occorrenze ripetute si sommano.
+    let mut weights: AHashMap<&str, u64> = AHashMap::new();
+    for (s, count) in strings {
+        *weights.entry(*s).or_insert(0) += u64::from(*count);
+    }
+    let mut sorted: Vec<(&str, u64)> = weights.into_iter().collect();
+    sorted.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    let names: Vec<&str> = sorted.iter().map(|&(s, _)| s).collect();
 
-    // Candidati (a): pezzi tra confini naturali di ogni stringa.
-    // Candidati (b): prefisso comune di vicini nella lista ordinata, se ≥ 3 byte.
-    let mut candidates: AHashMap<&str, u64> = AHashMap::new();
-    for (s, _) in strings {
-        for piece in pieces(s) {
-            candidates.entry(piece).or_insert(0);
+    // Somme cumulate dei pesi in ordine: le stringhe con un dato prefisso sono un intervallo.
+    let mut cumulative: Vec<u64> = Vec::with_capacity(sorted.len() + 1);
+    cumulative.push(0);
+    for &(_, w) in &sorted {
+        let last = cumulative[cumulative.len() - 1];
+        cumulative.push(last + w);
+    }
+
+    // Usi dei pezzi: ogni pezzo distinto di `s` conta le occorrenze di `s`,
+    // salvo quando è anche prefisso di `s` (già contato dall'intervallo dei prefissi).
+    let mut uses: AHashMap<&str, u64> = AHashMap::new();
+    for (k, &s) in names.iter().enumerate() {
+        let w = sorted[k].1;
+        let mut pl = pieces(s);
+        pl.sort_unstable();
+        pl.dedup();
+        for piece in pl {
+            let add = if piece.len() >= 3 && s.starts_with(piece) {
+                0
+            } else {
+                w
+            };
+            *uses.entry(piece).or_insert(0) += add;
         }
     }
-    for pair in sorted.windows(2) {
+
+    // Candidati (b): prefisso comune di vicini nella lista ordinata, se ≥ 3 byte.
+    for pair in names.windows(2) {
         let p = common_prefix(pair[0], pair[1]);
         if p.len() >= 3 {
-            candidates.entry(p).or_insert(0);
+            uses.entry(p).or_insert(0);
         }
     }
 
-    // Usi: per ogni stringa, ogni candidato compare alle sue posizioni
-    // (pezzi o prefissi) e vi contribuisce una sola volta con le sue occorrenze.
-    for (s, count) in strings {
-        let cnt = u64::from(*count);
-        let mut occ = pieces(s);
-        for end in 3..=s.len() {
-            if s.is_char_boundary(end) {
-                occ.push(&s[..end]);
-            }
-        }
-        occ.retain(|c| candidates.contains_key(c));
-        occ.sort_unstable();
-        occ.dedup();
-        for c in occ {
-            if let Some(uses) = candidates.get_mut(&c) {
-                *uses += cnt;
-            }
+    // Usi come prefisso: le stringhe che iniziano con `c` sono un intervallo contiguo di `names`.
+    for (c, u) in uses.iter_mut() {
+        if c.len() >= 3 {
+            let lo = names.partition_point(|x| *x < *c);
+            let hi = names.partition_point(|x| *x < *c || x.starts_with(*c));
+            *u += cumulative[hi] - cumulative[lo];
         }
     }
 
-    let mut kept: Vec<(&str, u64)> = candidates
+    let mut kept: Vec<(&str, u64)> = uses
         .into_iter()
-        .filter(|&(c, uses)| {
+        .filter(|&(c, u)| {
             let len = c.len() as u64;
-            uses * (len - 1) > len + 2
+            u * (len - 1) > len + 2
         })
         .collect();
     kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
 
     let tokens: Vec<String> = kept.iter().map(|(c, _)| c.to_string()).collect();
-    let index: AHashMap<String, u32> = tokens
-        .iter()
-        .enumerate()
-        .map(|(i, t)| (t.clone(), i as u32))
-        .collect();
-    let max_len = tokens.iter().map(String::len).max().unwrap_or(0);
-    Vocab {
-        tokens,
-        index,
-        max_len,
-    }
+    let ac = (!tokens.is_empty()).then(|| {
+        AhoCorasick::builder()
+            .match_kind(MatchKind::LeftmostLongest)
+            .build(&tokens)
+            .expect("token non vuoti")
+    });
+    Vocab { tokens, ac }
 }
 
 /// Pezzi alfanumerici di `s`, separati da punteggiatura, spazi, cambi di caso e passaggi lettera/cifra.
 fn pieces(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
-    let mut prev: Option<char> = None;
-    for (i, c) in s.char_indices() {
-        let split = match prev {
-            None => false,
-            Some(p) => {
-                !p.is_alphanumeric()
-                    || !c.is_alphanumeric()
-                    || (p.is_lowercase() && c.is_uppercase())
-                    || (p.is_alphabetic() && c.is_numeric())
-                    || (p.is_numeric() && c.is_alphabetic())
+    if s.is_ascii() {
+        for (i, w) in s.as_bytes().windows(2).enumerate() {
+            if ascii_split(w[0], w[1]) {
+                push_piece(&mut out, &s[start..i + 1]);
+                start = i + 1;
             }
-        };
-        if split {
-            push_piece(&mut out, &s[start..i]);
-            start = i;
         }
-        prev = Some(c);
+    } else {
+        let mut prev: Option<char> = None;
+        for (i, c) in s.char_indices() {
+            let split = match prev {
+                None => false,
+                Some(p) => {
+                    !p.is_alphanumeric()
+                        || !c.is_alphanumeric()
+                        || (p.is_lowercase() && c.is_uppercase())
+                        || (p.is_alphabetic() && c.is_numeric())
+                        || (p.is_numeric() && c.is_alphabetic())
+                }
+            };
+            if split {
+                push_piece(&mut out, &s[start..i]);
+                start = i;
+            }
+            prev = Some(c);
+        }
     }
     push_piece(&mut out, &s[start..]);
     out
+}
+
+/// Come `pieces` per caratteri ASCII: confine tra il byte `p` e il byte `c`.
+fn ascii_split(p: u8, c: u8) -> bool {
+    !p.is_ascii_alphanumeric()
+        || !c.is_ascii_alphanumeric()
+        || (p.is_ascii_lowercase() && c.is_ascii_uppercase())
+        || (p.is_ascii_alphabetic() && c.is_ascii_digit())
+        || (p.is_ascii_digit() && c.is_ascii_alphabetic())
 }
 
 /// Aggiunge `seg` solo se non è vuoto e inizia con un carattere alfanumerico.
@@ -130,32 +156,19 @@ impl Vocab {
     /// Parti che, concatenate, ricostruiscono `s`.
     pub fn tokenize(&self, s: &str) -> Vec<Part> {
         let mut parts = Vec::new();
-        let mut lit: Option<usize> = None;
-        let mut i = 0;
-        while i < s.len() {
-            // Token più lungo che inizia in `i`, su confini di carattere.
-            let hi = s.len().min(i + self.max_len);
-            let found = (i + 1..=hi).rev().find_map(|j| {
-                s.get(i..j)
-                    .and_then(|t| self.index.get(t))
-                    .map(|&id| (id, j))
-            });
-            match found {
-                Some((id, j)) => {
-                    if let Some(st) = lit.take() {
-                        parts.push(Part::Lit(st..i));
-                    }
-                    parts.push(Part::Token(id));
-                    i = j;
+        let mut pos = 0;
+        if let Some(ac) = &self.ac {
+            // Match leftmost-longest: non sovrapposti, da sinistra a destra.
+            for m in ac.find_iter(s) {
+                if m.start() > pos {
+                    parts.push(Part::Lit(pos..m.start()));
                 }
-                None => {
-                    lit.get_or_insert(i);
-                    i += s[i..].chars().next().map_or(1, char::len_utf8);
-                }
+                parts.push(Part::Token(m.pattern().as_u32()));
+                pos = m.end();
             }
         }
-        if let Some(st) = lit {
-            parts.push(Part::Lit(st..s.len()));
+        if pos < s.len() {
+            parts.push(Part::Lit(pos..s.len()));
         }
         parts
     }
@@ -164,6 +177,7 @@ impl Vocab {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tokens_ref;
 
     /// Ricostruisce la stringa dalle parti, come farebbe il lettore.
     fn ricostruisci(v: &Vocab, s: &str, parts: &[Part]) -> String {
@@ -174,6 +188,46 @@ mod tests {
                 Part::Lit(r) => &s[r.clone()],
             })
             .collect()
+    }
+
+    /// Generatore pseudocasuale a seme fisso (xorshift64), per test ripetibili.
+    struct Rng(u64);
+
+    impl Rng {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next_u64() % n as u64) as usize
+        }
+    }
+
+    const PEZZI: &[&str] = &[
+        "attiv", "attivo", "attiva", "attivi", "attività", "città", "cittadin", "perché", "è",
+        "più", "user", "ID", "id", "_", "-", ".", "@", "mario", "Rossi", "esempio", ".it", "42",
+        "7f3", "v2", "🙂", "ç", "ß", " ", "ÀB", "Ünter", "x",
+    ];
+
+    fn stringa_casuale(rng: &mut Rng) -> String {
+        if rng.below(20) == 0 {
+            return String::new();
+        }
+        let n = 1 + rng.below(6);
+        (0..n).map(|_| PEZZI[rng.below(PEZZI.len())]).collect()
+    }
+
+    /// Converte la parte del modulo ottimizzato in quella del riferimento.
+    fn come_riferimento(p: Part) -> tokens_ref::Part {
+        match p {
+            Part::Token(id) => tokens_ref::Part::Token(id),
+            Part::Lit(r) => tokens_ref::Part::Lit(r),
+        }
     }
 
     #[test]
@@ -211,5 +265,42 @@ mod tests {
         let a = build_vocab(&strings);
         let b = build_vocab(&strings);
         assert_eq!(a.tokens, b.tokens);
+    }
+
+    #[test]
+    fn uguale_al_riferimento() {
+        let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+        for _ in 0..200 {
+            let n = 1 + rng.below(30);
+            let mut owned: Vec<(String, u32)> = Vec::with_capacity(n);
+            for _ in 0..n {
+                let s = stringa_casuale(&mut rng);
+                let c = 1 + rng.below(5) as u32;
+                owned.push((s, c));
+            }
+            // Qualche duplicato: il riferimento somma le occorrenze, così come i pesi.
+            let duplicati = rng.below(4);
+            for _ in 0..duplicati {
+                let i = rng.below(owned.len());
+                let dup = owned[i].clone();
+                owned.push(dup);
+            }
+            let input: Vec<(&str, u32)> = owned.iter().map(|(s, c)| (s.as_str(), *c)).collect();
+
+            let v = build_vocab(&input);
+            let r = tokens_ref::build_vocab(&input);
+            assert_eq!(v.tokens, r.tokens);
+
+            // Stringhe dell'insieme e stringhe nuove, con caratteri a caso.
+            let mut prova: Vec<String> = owned.iter().map(|(s, _)| s.clone()).collect();
+            for _ in 0..5 {
+                prova.push(stringa_casuale(&mut rng));
+            }
+            for s in &prova {
+                let parti: Vec<tokens_ref::Part> =
+                    v.tokenize(s).into_iter().map(come_riferimento).collect();
+                assert_eq!(parti, r.tokenize(s), "stringa {s:?}");
+            }
+        }
     }
 }
