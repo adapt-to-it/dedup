@@ -20,6 +20,9 @@ pub struct Vocab {
     ac: Option<AhoCorasick>,
 }
 
+/// Numero massimo di token di un vocabolario.
+pub const MAX_TOKENS: usize = 4096;
+
 /// `strings`: stringhe distinte con il numero di occorrenze nel messaggio.
 pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     // Pesi per stringa distinta: le occorrenze ripetute si sommano.
@@ -48,20 +51,16 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         pl.sort_unstable();
         pl.dedup();
         for piece in pl {
+            // Pezzi di sole cifre esclusi: non sono parole.
+            if piece.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
             let add = if piece.len() >= 3 && s.starts_with(piece) {
                 0
             } else {
                 w
             };
             *uses.entry(piece).or_insert(0) += add;
-        }
-    }
-
-    // Candidati (b): prefisso comune di vicini nella lista ordinata, se ≥ 3 byte.
-    for pair in names.windows(2) {
-        let p = common_prefix(pair[0], pair[1]);
-        if p.len() >= 3 {
-            uses.entry(p).or_insert(0);
         }
     }
 
@@ -82,37 +81,49 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         })
         .collect();
     ordina(&mut kept);
+    kept.truncate(MAX_TOKENS);
 
-    // Potatura per uso reale, al più 3 giri: si tokenizza con il vocabolario corrente
-    // e si tiene un token solo se gli usi effettivi ripagano il costo del suo indice.
-    for _ in 0..3 {
-        let vocab = vocab_di(&kept);
-        let mut real = vec![0u64; kept.len()];
-        for (k, &s) in names.iter().enumerate() {
-            let w = sorted[k].1;
-            for part in vocab.tokenize(s) {
-                if let Part::Token(id) = part {
-                    real[id as usize] += w;
-                }
-            }
-        }
+    // Potatura per uso reale, al più 2 giri; poi un ricalcolo sul vocabolario finale.
+    for _ in 0..2 {
         let prima = kept.len();
-        kept = kept
-            .iter()
-            .zip(real)
-            .enumerate()
-            .filter_map(|(r, (&(c, _), u))| {
-                let len = c.len() as i64;
-                let guadagno = len - varint_len(2 * r as u64) as i64;
-                (guadagno > 0 && u as i64 * guadagno > len + 1).then_some((c, u))
-            })
-            .collect();
-        ordina(&mut kept);
+        kept = potatura(kept, &names, &sorted);
         if kept.len() == prima {
             break;
         }
     }
+    kept = potatura(kept, &names, &sorted);
     vocab_di(&kept)
+}
+
+/// Un giro di potatura per uso reale: si tokenizza con il vocabolario `kept`
+/// e si tiene un token solo se gli usi effettivi ripagano il costo del suo indice.
+fn potatura<'a>(
+    kept: Vec<(&'a str, u64)>,
+    names: &[&str],
+    sorted: &[(&str, u64)],
+) -> Vec<(&'a str, u64)> {
+    let vocab = vocab_di(&kept);
+    let mut real = vec![0u64; kept.len()];
+    for (k, &s) in names.iter().enumerate() {
+        let w = sorted[k].1;
+        for part in vocab.tokenize(s) {
+            if let Part::Token(id) = part {
+                real[id as usize] += w;
+            }
+        }
+    }
+    let mut out: Vec<(&'a str, u64)> = kept
+        .iter()
+        .zip(real)
+        .enumerate()
+        .filter_map(|(r, (&(c, _), u))| {
+            let len = c.len() as i64;
+            let guadagno = len - varint_len(2 * r as u64) as i64;
+            (guadagno > 0 && u as i64 * guadagno > len + 1).then_some((c, u))
+        })
+        .collect();
+    ordina(&mut out);
+    out
 }
 
 /// Ordine dei token: usi decrescenti, a parità di pari byte crescenti.
@@ -181,15 +192,6 @@ fn push_piece<'a>(out: &mut Vec<&'a str>, seg: &'a str) {
     if seg.chars().next().is_some_and(char::is_alphanumeric) {
         out.push(seg);
     }
-}
-
-/// Prefisso comune di `a` e `b`, arretrato al confine di carattere più vicino.
-fn common_prefix<'a>(a: &'a str, b: &str) -> &'a str {
-    let mut n = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
-    while n > 0 && !(a.is_char_boundary(n) && b.is_char_boundary(n)) {
-        n -= 1;
-    }
-    &a[..n]
 }
 
 impl Vocab {
@@ -264,13 +266,13 @@ mod tests {
 
     #[test]
     fn varianti_condividono_un_token() {
-        let strings = [("attivo", 3), ("attiva", 3), ("attivi", 3), ("attività", 3)];
+        let strings = [("stato attivo", 3), ("utente attivo", 3)];
         let v = build_vocab(&strings);
         for (s, _) in strings {
-            match v.tokenize(s).first() {
-                Some(Part::Token(id)) => assert!(v.tokens[*id as usize].len() >= 5),
-                other => panic!("primo pezzo inatteso per {s}: {other:?}"),
-            }
+            let condiviso = v.tokenize(s).iter().any(|p| {
+                matches!(p, Part::Token(id) if v.tokens[*id as usize] == "attivo")
+            });
+            assert!(condiviso, "token \"attivo\" assente in {s:?}");
         }
     }
 
@@ -297,6 +299,26 @@ mod tests {
         let a = build_vocab(&strings);
         let b = build_vocab(&strings);
         assert_eq!(a.tokens, b.tokens);
+    }
+
+    #[test]
+    fn token_non_solo_cifre() {
+        let strings = [("2024 2024 2024", 10), ("2024-05 2024", 10), ("id 42 7f3", 4)];
+        let v = build_vocab(&strings);
+        for t in &v.tokens {
+            assert!(!t.bytes().all(|b| b.is_ascii_digit()), "token solo cifre {t:?}");
+        }
+    }
+
+    #[test]
+    fn vocabolario_entro_il_tetto() {
+        let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+        let owned: Vec<(String, u32)> = (0..10_000)
+            .map(|i| (format!("{} #{i}", stringa_casuale(&mut rng)), 1 + rng.below(5) as u32))
+            .collect();
+        let input: Vec<(&str, u32)> = owned.iter().map(|(s, c)| (s.as_str(), *c)).collect();
+        let v = build_vocab(&input);
+        assert!(v.tokens.len() <= MAX_TOKENS);
     }
 
     #[test]

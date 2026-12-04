@@ -49,3 +49,13 @@ pub fn tokens_only(vals: &[dedup::Value]) {
     let mut used = vec![0u64; vocab.tokens.len()]; for (s, c) in &strs { for p in vocab.tokenize(s) { if let dedup::tokens::Part::Token(i) = p { used[i as usize] += *c as u64; } } } let never = used.iter().filter(|&&u| u == 0).count(); let once = used.iter().filter(|&&u| u == 1).count(); let legend: usize = vocab.tokens.iter().map(|t| t.len() + 1).sum(); println!("  token mai usati {never}, usati una volta {once}, byte di legenda token ~{legend}");
     println!("  stringhe distinte {:>6}  token {:>5}  build_vocab {tb:>7.2} ms  tokenize {tt:>7.2} ms  parti {parts}", strs.len(), vocab.tokens.len());
 }
+
+#[test]
+fn iso_conversione() {
+    let d = |s: &str| match b::to_dedup(&serde_json::Value::String(s.into())) { dedup::Value::Date(dedup::Date::Timestamp(us)) => Some(us), _ => None };
+    assert_eq!(d("1970-01-01T00:00:00Z"), Some(0));
+    assert_eq!(d("2024-01-01T00:00:00Z"), Some(1_704_067_200_000_000));
+    assert_eq!(d("2026-12-04T13:45:07Z"), Some(1_796_391_907_000_000));
+    assert_eq!(d("2024-02-29T23:59:59Z"), Some(1_709_251_199_000_000));
+    assert_eq!(d("ciao"), None);
+}

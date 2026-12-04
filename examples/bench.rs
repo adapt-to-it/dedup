@@ -218,10 +218,37 @@ pub fn to_dedup(v: &Json) -> Value {
             Some(i) => Value::Int(i),
             None => Value::Float(n.as_f64().expect("numero JSON finito")),
         },
-        Json::String(s) => Value::Str(s.clone()),
+        Json::String(s) => match iso_utc_micros(s) {
+            Some(us) => Value::Date(dedup::Date::Timestamp(us)),
+            None => Value::Str(s.clone()),
+        },
         Json::Array(xs) => Value::List(xs.iter().map(to_dedup).collect()),
         Json::Object(m) => Value::Map(m.iter().map(|(k, x)| (k.clone(), to_dedup(x))).collect()),
     }
+}
+
+/// "YYYY-MM-DDTHH:MM:SSZ" → microsecondi UTC dall'epoch; None se non è esattamente quella forma.
+fn iso_utc_micros(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<i64> {
+        b[r].iter().try_fold(0i64, |acc, &c| c.is_ascii_digit().then(|| acc * 10 + (c - b'0') as i64))
+    };
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, se) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 59 {
+        return None;
+    }
+    // Giorni dal 1970-01-01 (algoritmo days_from_civil di H. Hinnant).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400) + h * 3600 + mi * 60 + se) * 1_000_000)
 }
 
 fn gzip(raw: &[u8]) -> Vec<u8> {
