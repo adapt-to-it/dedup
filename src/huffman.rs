@@ -7,6 +7,9 @@ use std::collections::BinaryHeap;
 /// Lunghezza massima di un codice, in bit.
 pub const MAX_CODE_LEN: u8 = 12;
 
+/// Lunghezza originale massima di un flusso accettata in lettura (SPEC §7.1).
+pub const MAX_STREAM_LEN: usize = 1 << 28;
+
 /// Scrive un flusso: lunghezza originale, modo e corpo. Sceglie il modo più corto.
 pub fn put_stream(out: &mut Vec<u8>, raw: &[u8]) {
     put_varint(out, raw.len() as u64);
@@ -76,6 +79,9 @@ pub fn put_stream(out: &mut Vec<u8>, raw: &[u8]) {
 /// Legge un flusso scritto da `put_stream` e restituisce i byte originali.
 pub fn read_stream(r: &mut Reader) -> Result<Vec<u8>, Error> {
     let len = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
+    if len > MAX_STREAM_LEN {
+        return Err(Error::BadBlock);
+    }
     match r.u8()? {
         0 => Ok(r.take(len)?.to_vec()),
         1 => read_huffman(r, len),

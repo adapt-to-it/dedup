@@ -177,14 +177,24 @@ fn pick<'b, T>(g: &'b [T], d: &'b [T], i: u64) -> Option<&'b T> {
 }
 
 /// Un valore del corpo (§6).
+/// Annidamento massimo accettato (SPEC §7.1, limiti del decoder).
+pub const MAX_DEPTH: usize = 512;
+
 fn value(r: &mut Reader, s: &Scope) -> Result<Value, Error> {
+    value_at(r, s, 0)
+}
+
+fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value, Error> {
+    if depth > MAX_DEPTH {
+        return Err(Error::BadBlock);
+    }
     let (ty, low) = r.tag()?;
     match ty {
         T_LIST => {
             let n = r.param(low)?;
             let mut items = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
-                items.push(value(r, s)?);
+                items.push(value_at(r, s, depth + 1)?);
             }
             Ok(Value::List(items))
         }
@@ -194,7 +204,7 @@ fn value(r: &mut Reader, s: &Scope) -> Result<Value, Error> {
             for _ in 0..n {
                 let k = r.varint()?;
                 let key = s.get_key(k)?.to_owned();
-                pairs.push((key, value(r, s)?));
+                pairs.push((key, value_at(r, s, depth + 1)?));
             }
             Ok(Value::Map(pairs))
         }
@@ -204,7 +214,7 @@ fn value(r: &mut Reader, s: &Scope) -> Result<Value, Error> {
             let mut pairs = Vec::with_capacity(shape.len());
             for &k in shape {
                 let key = s.get_key(k as u64)?.to_owned();
-                pairs.push((key, value(r, s)?));
+                pairs.push((key, value_at(r, s, depth + 1)?));
             }
             Ok(Value::Map(pairs))
         }
@@ -388,4 +398,20 @@ fn cap(n: u64, r: &Reader) -> usize {
 fn take64<'a>(r: &mut Reader<'a>, n: u64) -> Result<&'a [u8], Error> {
     let n = usize::try_from(n).map_err(|_| Error::Eof)?;
     r.take(n)
+}
+
+#[cfg(test)]
+mod limiti {
+    #[test]
+    fn annidamento_eccessivo_rifiutato() {
+        use crate::{encode, EncodeOptions, Value};
+        let mut v = Value::Null;
+        for _ in 0..600 { v = Value::List(vec![v]); }
+        let bytes = encode(&[v], &EncodeOptions::default());
+        assert!(super::decode(&bytes).is_err());
+        let mut ok = Value::Null;
+        for _ in 0..500 { ok = Value::List(vec![ok]); }
+        let bytes = encode(&[ok.clone()], &EncodeOptions::default());
+        assert_eq!(super::decode(&bytes).unwrap(), vec![ok]);
+    }
 }

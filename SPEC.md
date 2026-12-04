@@ -226,6 +226,17 @@ Con il bit 3 dell'header attivo, il campo **dati** di ogni blocco è in forma *i
 
 Ogni byte (tag, varint, payload) va nel flusso corrente al momento in cui viene letto. Chi spacchetta ripercorre la stessa grammatica leggendo dal flusso corrente, quindi le colonne non hanno bisogno di separatori. Per conoscere il numero di campi di una forma serve la legenda (globale + Δ del blocco).
 
+**Numeri: delta e piani di byte.** Durante la percorsa, in qualsiasi flusso `S`:
+- un **int** (tag `1x`/`2x`) il cui valore `v` sta in un i64 si scrive in `S` come marcatore `D0`, seguito da `zvarint(v − prec_int[S])` (sottrazione i64 modulare); poi `prec_int[S] = v`. Gli int fuori dall'intervallo i64 restano con i byte originali.
+- una **date istante UTC** (tag `B0`) si scrive come marcatore `D1`, seguito da `zvarint(µs − prec_date[S])` (modulare); poi `prec_date[S] = µs`.
+- `prec_int[S]` e `prec_date[S]` partono da `0` in ogni blocco.
+- i byte del **varint di delta** dopo `D0`/`D1` e del **payload di un float** (tag `30`/`31`) non vanno in `S`: il byte di posizione `k` (da `0`) va nel flusso *piano* `p(S, k)`. Il marcatore o il tag restano in `S`.
+- i flussi piano ricevono il numero successivo libero alla loro prima comparsa, come le colonne.
+
+Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricostruisce il valore e riscrive la codifica di §6 nella forma minima (parametro diretto fino a 14). Per questo, con il livello 4, l'encoder deve usare per int e date `B0` la codifica minima. I marcatori `D0` e `D1` esistono solo nei flussi impacchettati: nei dati di §6 il tipo `D` resta riservato.
+
+**Limiti del decoder.** Un decoder rifiuta un flusso con lunghezza originale oltre 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma).
+
 **Formato impacchettato.**
 
 | Campo | Contenuto |
