@@ -80,7 +80,7 @@ Bit dei flag:
 | 0 | livello 1: forme attive |
 | 1 | livello 2: riferimenti a valori attivi |
 | 2 | livello 3: stringhe tokenizzate attive |
-| 3 | livello 4: codifica a entropia (riservato, non in v0) |
+| 3 | livello 4: dati di blocco in colonne con codifica a entropia (§7.1) |
 | 4 | indice blocchi + trailer presenti |
 | 5 | checksum CRC32C per blocco presente |
 | 6–7 | riservati, devono essere `0` |
@@ -214,6 +214,35 @@ Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco conti
 
 Un singolo valore radice molto grande (per esempio una `list` enorme) va spezzato dall'encoder in più valori radice: è una scelta dell'applicazione, non del formato.
 
+### 7.1 Livello 4: colonne ed entropia *[PROVVISORIO]*
+
+Con il bit 3 dell'header attivo, il campo **dati** di ogni blocco è in forma *impacchettata*; "lunghezza dati" e CRC si riferiscono ai byte impacchettati. Spacchettando si ottengono esattamente i byte dei dati di §6, che si decodificano come sempre. Legenda, header, indice e trailer non cambiano.
+
+**Colonne.** I byte dei dati si ripartiscono in flussi percorrendo la grammatica di §6:
+- il flusso `0` riceve tutto ciò che non sta dentro un campo di un oggetto con forma;
+- per un oggetto con forma `s` (tag `9`), i byte del valore del campo `i` vanno nel flusso `c(s, i)`, compresi i valori annidati; il tag `9` stesso resta nel flusso corrente;
+- un oggetto con forma annidato manda i suoi campi nelle proprie colonne;
+- `c(s, i)` vale `1, 2, 3…` nell'ordine in cui la coppia `(s, i)` compare per la prima volta nella percorsa.
+
+Ogni byte (tag, varint, payload) va nel flusso corrente al momento in cui viene letto. Chi spacchetta ripercorre la stessa grammatica leggendo dal flusso corrente, quindi le colonne non hanno bisogno di separatori. Per conoscere il numero di campi di una forma serve la legenda (globale + Δ del blocco).
+
+**Formato impacchettato.**
+
+| Campo | Contenuto |
+|---|---|
+| numero di flussi | varint |
+| per ogni flusso | lunghezza originale (varint) · modo (1 byte) · corpo |
+
+| Modo | Corpo |
+|---|---|
+| `0` grezzo | i byte così come sono |
+| `1` Huffman | `n` simboli (varint, 1–256) · `n` coppie *(simbolo, lunghezza del codice 1–12)* · lunghezza in byte del flusso di bit (varint) · bit |
+| `2` costante | 1 byte, ripetuto per la lunghezza originale |
+
+**Huffman canonico.** I codici si assegnano ordinando i simboli per (lunghezza, valore del byte) crescenti, a partire dal codice `0`, come in deflate. Bit scritti dal più significativo, ultimo byte completato con zeri. Lunghezza massima del codice 12 bit. Un flusso con un solo simbolo usa il modo `2`.
+
+L'encoder sceglie il modo per ogni flusso (di norma il più corto). Il decoder accetta tutti e tre.
+
 ---
 
 ## 8. Indice blocchi e trailer *[PROVVISORIO]*
@@ -288,6 +317,5 @@ Base garantita: **SSE2** (x86-64) e **NEON** (ARMv8).
 
 | Tema | Destinazione | Nota |
 |---|---|---|
-| Codifica a entropia (Huffman/ANS) sugli indici | v1 | bit 3 dei flag già riservato |
 | Codifica canonica | v1 | richiede di normare l'intero algoritmo dell'encoder |
 | Algoritmo di scelta dei token | encoder, non normativo | prototipo: confini naturali + prefisso comune tra stringhe ordinate; BPE appreso come opzione futura |

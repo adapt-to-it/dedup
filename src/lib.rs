@@ -4,6 +4,8 @@ pub mod wire;
 pub mod tokens;
 pub mod decode;
 pub mod encode;
+pub mod huffman;
+pub mod entropy;
 
 pub use decode::{decode, decode_block};
 pub use encode::{encode, EncodeOptions};
