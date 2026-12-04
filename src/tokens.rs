@@ -84,14 +84,19 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     kept.truncate(MAX_TOKENS);
 
     // Potatura per uso reale, al più 2 giri; poi un ricalcolo sul vocabolario finale.
+    // Un giro che non toglie nulla lascia il vocabolario stabile: il ricalcolo finale sarebbe identico.
+    let mut stabile = false;
     for _ in 0..2 {
         let prima = kept.len();
         kept = potatura(kept, &names, &sorted);
         if kept.len() == prima {
+            stabile = true;
             break;
         }
     }
-    kept = potatura(kept, &names, &sorted);
+    if !stabile {
+        kept = potatura(kept, &names, &sorted);
+    }
     vocab_di(&kept)
 }
 
