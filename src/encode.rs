@@ -8,7 +8,7 @@ use ahash::AHashMap;
 
 use crate::tokens::{build_vocab, Part, Vocab};
 use crate::value::{
-    Date, Value, B_LEGEND_COPY, F_CRC, F_INDEX, F_SHAPES, F_TOKENS, F_VALUES, MAGIC, T_BYTES,
+    Date, Value, B_LEGEND_COPY, F_CRC, F_ENTROPY, F_INDEX, F_SHAPES, F_TOKENS, F_VALUES, MAGIC, T_BYTES,
     T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
     T_UINT, VERSION,
 };
@@ -33,11 +33,13 @@ pub struct EncodeOptions {
     pub crc: bool,
     /// Copia della legenda globale ogni N blocchi (dal secondo); 0 = mai.
     pub legend_copy_every: usize,
+    /// Livello 4: dati di blocco in colonne con Huffman (§7.1).
+    pub entropy: bool,
 }
 
 impl Default for EncodeOptions {
     fn default() -> Self {
-        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0 }
+        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0, entropy: false }
     }
 }
 
@@ -328,6 +330,10 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     if opts.crc {
         flags |= F_CRC;
     }
+    if opts.entropy {
+        flags |= F_ENTROPY;
+    }
+    let shape_lens: Vec<usize> = shape_defs.iter().map(|d| d.len()).collect();
 
     // Stima della capacità: non è un limite.
     let body: usize = scalar_seq.iter().map(|&id| forms[id as usize].len()).sum();
@@ -369,6 +375,9 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         data.clear();
         for root in group {
             enc.put_value(&mut data, root);
+        }
+        if opts.entropy {
+            data = crate::entropy::pack(&data, group.len() as u64, &shape_lens);
         }
         put_varint(&mut out, group.len() as u64);
         put_varint(&mut out, data.len() as u64);

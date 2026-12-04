@@ -106,3 +106,18 @@ fn dedup_pays_off() {
     let plain = encode(&r, &off()).len();
     assert!(full * 10 < plain * 7, "full={full} plain={plain}");
 }
+
+#[test]
+fn level4_entropy() {
+    let r = sample();
+    for o in [
+        EncodeOptions { entropy: true, ..Default::default() },
+        EncodeOptions { entropy: true, ..off() },
+        EncodeOptions { entropy: true, ..blocks() },
+    ] {
+        assert_eq!(decode(&encode(&r, &o)).unwrap(), r, "{o:?}");
+    }
+    let empty: Vec<dedup::Value> = Vec::new();
+    let o = EncodeOptions { entropy: true, ..Default::default() };
+    assert_eq!(decode(&encode(&empty, &o)).unwrap(), empty);
+}

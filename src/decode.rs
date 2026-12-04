@@ -1,6 +1,6 @@
 //! Decoder (SPEC §4–§8).
 use crate::value::{
-    Date, Decimal, Error, Legend, Value, B_DELTA, B_LEGEND_COPY, F_CRC, F_INDEX, F_RESERVED,
+    Date, Decimal, Error, Legend, Value, B_DELTA, B_LEGEND_COPY, F_CRC, F_ENTROPY, F_INDEX, F_RESERVED,
     MAGIC, T_BYTES, T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE,
     T_STR, T_TSTR, T_UINT, VERSION,
 };
@@ -14,7 +14,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     let mut body = Reader { buf: &bytes[..end], pos: start };
     let mut out = Vec::new();
     while body.remaining() > 0 {
-        let vals = block(&mut body, &mut global, crc).map_err(bad_eof)?;
+        let vals = block(&mut body, &mut global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)?;
         out.extend(vals);
     }
     Ok(out)
@@ -37,7 +37,7 @@ pub fn decode_block(bytes: &[u8], block_no: usize) -> Result<Vec<Value>, Error> 
     }
     let crc = flags & F_CRC != 0;
     let mut body = Reader { buf: &bytes[..index_at], pos: offset };
-    block(&mut body, &mut global, crc).map_err(bad_eof)
+    block(&mut body, &mut global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)
 }
 
 /// Header (§4.1) e legenda globale. Ritorna flag, legenda e posizione dopo l'header.
@@ -94,7 +94,7 @@ fn index_entry(bytes: &[u8], at: usize, block: u64) -> Result<Option<u64>, Error
 
 /// Un blocco (§7): Δlegenda opzionale, valori radice, CRC opzionale.
 /// Una copia della legenda globale sostituisce `global` da questo blocco in poi.
-fn block(r: &mut Reader, global: &mut Legend, crc: bool) -> Result<Vec<Value>, Error> {
+fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Vec<Value>, Error> {
     let start = r.pos;
     let flags = r.u8()?;
     if flags & B_LEGEND_COPY != 0 {
@@ -120,6 +120,15 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool) -> Result<Vec<Value>, E
     }
     let empty = Legend::default();
     let scope = Scope { g: &*global, d: delta.as_ref().unwrap_or(&empty) };
+    // Livello 4 (§7.1): i dati viaggiano impacchettati in colonne.
+    let unpacked;
+    let data = if ent {
+        let lens: Vec<usize> = scope.g.shapes.iter().chain(scope.d.shapes.iter()).map(|s| s.len()).collect();
+        unpacked = crate::entropy::unpack(data, count, &lens)?;
+        &unpacked[..]
+    } else {
+        data
+    };
     let mut dr = Reader::new(data);
     let mut out = Vec::with_capacity(cap(count, &dr));
     for _ in 0..count {

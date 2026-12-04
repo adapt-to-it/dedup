@@ -305,6 +305,9 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
     // Roundtrip deDUP: la decodifica deve restituire esattamente i dati originali.
     let back = dedup::decode(&dedup::encode(roots, &opts)).expect("decode deDUP");
     assert!(back == roots, "roundtrip deDUP diverso sul dataset {name}");
+    let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+    let back = dedup::decode(&dedup::encode(roots, &l4)).expect("decode deDUP L4");
+    assert!(back == roots, "roundtrip deDUP L4 diverso sul dataset {name}");
 
     vec![
         row(
@@ -346,6 +349,16 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
             measure(
                 runs,
                 || zstd::encode_all(dedup::encode(roots, &opts).as_slice(), 3).unwrap(),
+                |b| dedup::decode(&zstd::decode_all(b).unwrap()).unwrap(),
+            ),
+        ),
+        row(name, "deDUP L4", measure(runs, || dedup::encode(roots, &l4), |b| dedup::decode(b).unwrap())),
+        row(
+            name,
+            "deDUP L4+zstd",
+            measure(
+                runs,
+                || zstd::encode_all(dedup::encode(roots, &l4).as_slice(), 3).unwrap(),
                 |b| dedup::decode(&zstd::decode_all(b).unwrap()).unwrap(),
             ),
         ),
