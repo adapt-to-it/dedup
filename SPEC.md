@@ -242,6 +242,8 @@ Ogni byte (tag, varint, payload) va nel flusso corrente al momento in cui viene 
 
 Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricostruisce il valore e riscrive la codifica di §6 nella forma minima (parametro diretto fino a 14). Per questo, con il livello 4, l'encoder deve usare per int e date `B0` la codifica minima. I marcatori `D0` e `D1` esistono solo nei flussi impacchettati: nei dati di §6 il tipo `D` resta riservato.
 
+**Scelte dell'encoder con il livello 4 (non normativo).** Con il livello 4 l'encoder non crea riferimenti a numeri e date: delta e piani li comprimono meglio. Riferimenti e token si provano solo se le stringhe superano circa il 5% dei dati; l'encoder codifica il messaggio con e senza e tiene il più corto. Il vocabolario dei token si costruisce su un campione di al massimo 256 KB di stringhe distinte. Il formato non cambia: un decoder legge entrambe le varianti.
+
 **Limiti del decoder.** Un decoder rifiuta un flusso con lunghezza originale oltre 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma).
 
 **Formato impacchettato.**

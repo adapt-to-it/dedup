@@ -228,6 +228,42 @@ struct Enc {
 }
 
 pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
+    // Con il livello 4 riferimenti e token rompono le ripetizioni che colonne, LZ e Huffman
+    // sfrutterebbero, e aiutano solo in parte dei casi (prefissi condivisi tra colonne):
+    // si prova senza e, se le stringhe pesano abbastanza, anche con; si tiene il più corto.
+    if opts.entropy && (opts.value_refs || opts.tokens) {
+        let plain = encode_once(roots, &EncodeOptions { value_refs: false, tokens: false, ..opts.clone() });
+        if string_share(roots) < ADAPTIVE_MIN_STRING_SHARE {
+            return plain;
+        }
+        let full = encode_once(roots, opts);
+        return if full.len() < plain.len() { full } else { plain };
+    }
+    encode_once(roots, opts)
+}
+
+/// Quota minima di byte di stringa sotto la quale la prova con riferimenti e token non vale il tempo.
+const ADAPTIVE_MIN_STRING_SHARE: f64 = 0.05;
+
+/// Stima della quota di byte di stringa nei dati: stringhe e chiavi per lunghezza, gli altri scalari 8 byte.
+fn string_share(roots: &[Value]) -> f64 {
+    fn walk(v: &Value, s: &mut usize, o: &mut usize) {
+        match v {
+            Value::Str(x) => *s += x.len(),
+            Value::List(xs) => xs.iter().for_each(|x| walk(x, s, o)),
+            Value::Map(kv) => kv.iter().for_each(|(k, x)| {
+                *o += k.len();
+                walk(x, s, o)
+            }),
+            _ => *o += 8,
+        }
+    }
+    let (mut s, mut o) = (0usize, 0usize);
+    roots.iter().for_each(|r| walk(r, &mut s, &mut o));
+    if s + o == 0 { 0.0 } else { s as f64 / (s + o) as f64 }
+}
+
+fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     // Senza riferimenti né token gli scalari non servono: vanno scritti direttamente.
     let with_scalars = opts.value_refs || opts.tokens;
     let mut an = Analysis { with_shapes: opts.shapes, with_scalars, ..Analysis::default() };
@@ -266,6 +302,9 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         plain = scalars.reps.iter().map(|v| scalar_bytes(v)).collect();
         let mut refs: Vec<usize> = (0..n)
             .filter(|&id| {
+                if opts.entropy && matches!(scalars.reps[id], Value::Int(_) | Value::Float(_) | Value::Date(_) | Value::Decimal(_)) {
+                    return false;
+                }
                 let len = plain[id].len() as u64;
                 u64::from(scalars.count[id]) * len.saturating_sub(1) > len + 1
             })
@@ -288,7 +327,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
             }
         }
         strs.sort();
-        build_vocab(&strs)
+        build_vocab(&sample_strings(&strs, VOCAB_SAMPLE_BYTES))
     } else {
         Vocab::default()
     };
@@ -457,6 +496,20 @@ impl Enc {
 }
 
 /// Legenda (§5) in byte; vuota se non contiene nulla, e in quel caso la lunghezza è 0.
+/// Byte di stringhe distinte da cui si costruisce il vocabolario: oltre, si campiona.
+const VOCAB_SAMPLE_BYTES: usize = 256 * 1024;
+
+/// Una stringa ogni `k`, con `k` scelto perché il campione stia nel budget; i conteggi
+/// si moltiplicano per `k` così le stime di guadagno restano sulla scala del messaggio.
+fn sample_strings<'a>(strs: &[(&'a str, u32)], budget: usize) -> Vec<(&'a str, u32)> {
+    let total: usize = strs.iter().map(|(s, _)| s.len()).sum();
+    if total <= budget {
+        return strs.to_vec();
+    }
+    let k = total.div_ceil(budget);
+    strs.iter().step_by(k).map(|&(s, c)| (s, c.saturating_mul(k as u32))).collect()
+}
+
 fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String]) -> Vec<u8> {
     if keys.is_empty() && shapes.is_empty() && values.is_empty() && tokens.is_empty() {
         return Vec::new();
