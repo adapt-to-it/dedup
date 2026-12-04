@@ -85,7 +85,7 @@ Bit dei flag:
 | 5 | checksum CRC32C per blocco presente |
 | 6–7 | riservati, devono essere `0` |
 
-Un decoder v0 che trova un bit riservato a `1` deve rifiutare il messaggio.
+Un decoder v0 che trova un bit riservato a `1` deve rifiutare il messaggio. I bit 0–2 sono informativi: il decoder accetta i tag corrispondenti anche se il bit è a `0`. Lunghezza legenda `0` = tutte le sezioni vuote, nessun byte di legenda.
 
 ---
 
@@ -101,7 +101,7 @@ Una forma è un insieme ordinato di chiavi condiviso da più oggetti.
 Per ogni voce: `numero di chiavi (varint)` + `indice chiave (varint)` × N.
 
 ### 5.3 Valori
-Valori scalari ripetuti (tipicamente stringhe). Ogni voce è un valore codificato come nel corpo (§6), ma solo di tipo scalare (non `list`, `map`, oggetto con forma).
+Valori scalari ripetuti (tipicamente stringhe). Ogni voce è un valore codificato come nel corpo (§6), ma solo con i tag `0`, `1`, `2`, `3`, `4`, `6`, `B`, `C` (niente `list`, `map`, forme, stringhe tokenizzate, riferimenti).
 
 ### 5.4 Token
 Frammenti di stringa (radici, prefissi, suffissi) usati dalle stringhe tokenizzate (§6.3).
@@ -207,6 +207,10 @@ Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco conti
 | lunghezza dati | varint, in byte |
 | dati | i valori radice codificati |
 | [CRC32C] | 4 byte, se il flag di header bit 5 è attivo |
+
+- I blocchi si susseguono fino alla fine del messaggio, oppure fino all'offset dell'indice se il flag 4 è attivo.
+- La copia della legenda globale e la Δlegenda sono precedute dalla loro lunghezza in byte (varint) e hanno la struttura di §5.
+- Il CRC32C (little-endian) copre tutti i byte del blocco dal flag di blocco all'ultimo byte di dati.
 
 Un singolo valore radice molto grande (per esempio una `list` enorme) va spezzato dall'encoder in più valori radice: è una scelta dell'applicazione, non del formato.
 
