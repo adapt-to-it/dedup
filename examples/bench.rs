@@ -1,6 +1,6 @@
 //! Benchmark deDUP contro JSON, JSON+gzip, JSON+zstd, MessagePack.
 //!
-//! Uso: `cargo run --release --example bench -- [--quick]`
+//! Uso: `cargo run --release --example bench -- [--quick] [--corpus <cartella>]`
 //! Stampa una tabella su stdout e scrive `bench_results.md` nella radice del crate.
 use std::env;
 use std::fs;
@@ -379,20 +379,41 @@ fn main() {
     let quick = env::args().any(|a| a == "--quick");
     let (n, runs) = if quick { (500, 1) } else { (10_000, 5) };
 
+    let corpus = env::args().skip_while(|a| a != "--corpus").nth(1);
     let mut rows = Vec::new();
-    for (name, recs) in [("users", users(n)), ("orders", orders(n)), ("logs", logs(n))] {
-        let roots: Vec<Value> = recs.iter().map(to_dedup).collect();
-        let doc = Json::Array(recs);
-        rows.extend(run_dataset(name, &doc, &roots, runs));
+    if let Some(dir) = &corpus {
+        // Ogni file del corpus è un dataset; .ndjson = una radice per riga.
+        let mut files: Vec<_> = fs::read_dir(dir).expect("cartella corpus").filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        files.sort();
+        for path in files {
+            let name: &'static str = Box::leak(path.file_stem().unwrap().to_string_lossy().into_owned().into_boxed_str());
+            let text = fs::read_to_string(&path).expect("lettura file corpus");
+            let (doc, roots) = if path.extension().is_some_and(|e| e == "ndjson") {
+                let recs: Vec<Json> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).expect("riga NDJSON")).collect();
+                let roots = recs.iter().map(to_dedup).collect();
+                (Json::Array(recs), roots)
+            } else {
+                let doc: Json = serde_json::from_str(&text).expect("JSON");
+                let roots = vec![to_dedup(&doc)];
+                (doc, roots)
+            };
+            rows.extend(run_dataset(name, &doc, &roots, runs));
+        }
+    } else {
+        for (name, recs) in [("users", users(n)), ("orders", orders(n)), ("logs", logs(n))] {
+            let roots: Vec<Value> = recs.iter().map(to_dedup).collect();
+            let doc = Json::Array(recs);
+            rows.extend(run_dataset(name, &doc, &roots, runs));
+        }
     }
 
     println!(
-        "{:<8} {:<12} {:>10} {:>10} {:>11} {:>11}",
+        "{:<22} {:<14} {:>10} {:>10} {:>11} {:>11}",
         "dataset", "format", "bytes", "% vs JSON", "encode ms", "decode ms"
     );
     for r in &rows {
         println!(
-            "{:<8} {:<12} {:>10} {:>9.1}% {:>11.2} {:>11.2}",
+            "{:<22} {:<14} {:>10} {:>9.1}% {:>11.2} {:>11.2}",
             r.dataset,
             r.format,
             r.bytes,
@@ -403,9 +424,9 @@ fn main() {
     }
 
     let mode = if quick { " (--quick)" } else { "" };
-    let mut md = format!(
+    let mut md = if corpus.is_some() { format!("# deDUP benchmark sul corpus simdjson-data\n\nTempi: mediana di {runs} esecuzioni.\n\n") } else { format!(
         "# deDUP benchmark\n\nN = {n} records per dataset, timings are the median of {runs} run(s){mode}.\n\n"
-    );
+    ) };
     md.push_str("| dataset | format | bytes | % vs JSON | encode ms | decode ms |\n");
     md.push_str("|---|---|--:|--:|--:|--:|\n");
     for r in &rows {
@@ -419,7 +440,8 @@ fn main() {
             r.dec_ms
         ));
     }
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("bench_results.md");
+    let out = if corpus.is_some() { "bench_corpus.md" } else { "bench_results.md" };
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(out);
     fs::write(&path, md).expect("scrittura bench_results.md");
     println!("\nscritto {}", path.display());
 }
