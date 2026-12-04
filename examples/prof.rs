@@ -1,61 +1,65 @@
-//! Profilo dell'encoder per livello: cargo run --release --example prof
-#[allow(dead_code)]
-#[path = "bench.rs"] mod b;
-use dedup::{encode, EncodeOptions};
+//! Contributo di riferimenti e token per file del corpus (L4). Uso: `cargo run --release --example ablation -- corpus`
+use dedup::{encode, EncodeOptions, Value};
+use serde_json::Value as Json;
 use std::time::Instant;
 
+fn to_dedup(v: &Json) -> Value {
+    match v {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Bool(*b),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => Value::Int(i),
+            None => Value::Float(n.as_f64().expect("numero JSON finito")),
+        },
+        Json::String(s) => match iso_utc_micros(s) {
+            Some(us) => Value::Date(dedup::Date::Timestamp(us)),
+            None => Value::Str(s.clone()),
+        },
+        Json::Array(xs) => Value::List(xs.iter().map(to_dedup).collect()),
+        Json::Object(m) => Value::Map(m.iter().map(|(k, x)| (k.clone(), to_dedup(x))).collect()),
+    }
+}
+
+/// "YYYY-MM-DDTHH:MM:SSZ" → microsecondi UTC dall'epoch; None se non è esattamente quella forma.
+fn iso_utc_micros(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| -> Option<i64> {
+        b[r].iter().try_fold(0i64, |acc, &c| c.is_ascii_digit().then(|| acc * 10 + (c - b'0') as i64))
+    };
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, se) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 59 {
+        return None;
+    }
+    // Giorni dal 1970-01-01 (algoritmo days_from_civil di H. Hinnant).
+    let y2 = if mo <= 2 { y - 1 } else { y };
+    let era = y2.div_euclid(400);
+    let yoe = y2 - era * 400;
+    let doy = (153 * (if mo > 2 { mo - 3 } else { mo + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    Some(((days * 86_400) + h * 3600 + mi * 60 + se) * 1_000_000)
+}
+
+
+/// Profilo: codifica ripetuta di un file con le opzioni del livello 4.
+/// Uso: `cargo run --release --example prof -- corpus/semanticscholar-corpus.json [ripetizioni]`
 fn main() {
-    let sets = [("users", b::users(10_000)), ("orders", b::orders(10_000)), ("logs", b::logs(10_000))];
-    for (name, js) in &sets {
-        let vals: Vec<_> = js.iter().map(b::to_dedup).collect();
-        let combos = [("nessuno", false, false, false), ("forme", true, false, false),
-                      ("forme+ref", true, true, false), ("forme+token", true, false, true), ("tutti", true, true, true)];
-        for (label, s, r, t) in combos {
-            let o = EncodeOptions { shapes: s, value_refs: r, tokens: t, ..Default::default() };
-            let mut best = f64::MAX; let mut len = 0;
-            for _ in 0..5 { let t0 = Instant::now(); len = encode(&vals, &o).len(); best = best.min(t0.elapsed().as_secs_f64() * 1e3); }
-            println!("{name:7} {label:12} {len:>9} B {best:>8.2} ms");
-        }
-        tokens_only(&vals);
-        if false {
-        }
+    let p = std::path::PathBuf::from(std::env::args().nth(1).expect("file"));
+    let reps: usize = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(5);
+    let text = std::fs::read_to_string(&p).unwrap();
+    let roots: Vec<Value> = if p.extension().map_or(false, |e| e == "ndjson") {
+        text.lines().filter(|l| !l.trim().is_empty()).map(|l| to_dedup(&serde_json::from_str::<Json>(l).unwrap())).collect()
+    } else {
+        vec![to_dedup(&serde_json::from_str::<Json>(&text).unwrap())]
+    };
+    let o = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+    for _ in 0..reps {
+        let t = Instant::now();
+        let b = encode(&roots, &o);
+        eprintln!("{} byte in {:.0} ms", b.len(), t.elapsed().as_secs_f64() * 1e3);
     }
-}
-
-/// Tempi del tokenizer da solo, sulle stringhe distinte di un dataset.
-#[allow(dead_code)]
-pub fn tokens_only(vals: &[dedup::Value]) {
-    use ahash::AHashMap;
-    fn walk<'a>(v: &'a dedup::Value, m: &mut AHashMap<&'a str, u32>) {
-        match v {
-            dedup::Value::Str(s) => *m.entry(s.as_str()).or_insert(0) += 1,
-            dedup::Value::List(xs) => xs.iter().for_each(|x| walk(x, m)),
-            dedup::Value::Map(ps) => ps.iter().for_each(|(_, x)| walk(x, m)),
-            _ => {}
-        }
-    }
-    let mut m = AHashMap::new();
-    vals.iter().for_each(|v| walk(v, &mut m));
-    let mut strs: Vec<(&str, u32)> = m.into_iter().collect();
-    strs.sort();
-    let t0 = Instant::now();
-    let vocab = dedup::tokens::build_vocab(&strs);
-    let tb = t0.elapsed().as_secs_f64() * 1e3;
-    let t1 = Instant::now();
-    let parts: usize = strs.iter().map(|(s, _)| vocab.tokenize(s).len()).sum();
-    let tt = t1.elapsed().as_secs_f64() * 1e3;
-    let t2 = Instant::now(); let _ac = aho_corasick::AhoCorasick::builder().match_kind(aho_corasick::MatchKind::LeftmostLongest).build(&vocab.tokens).unwrap(); println!("  solo build AC {:.2} ms", t2.elapsed().as_secs_f64()*1e3);
-    let short = vocab.tokens.iter().filter(|t| t.len() <= 4).count(); let digits = vocab.tokens.iter().filter(|t| t.bytes().all(|b| b.is_ascii_digit())).count(); println!("  token <=4 byte {short}, solo cifre {digits}, esempi {:?}", &vocab.tokens[..12.min(vocab.tokens.len())]);
-    let mut used = vec![0u64; vocab.tokens.len()]; for (s, c) in &strs { for p in vocab.tokenize(s) { if let dedup::tokens::Part::Token(i) = p { used[i as usize] += *c as u64; } } } let never = used.iter().filter(|&&u| u == 0).count(); let once = used.iter().filter(|&&u| u == 1).count(); let legend: usize = vocab.tokens.iter().map(|t| t.len() + 1).sum(); println!("  token mai usati {never}, usati una volta {once}, byte di legenda token ~{legend}");
-    println!("  stringhe distinte {:>6}  token {:>5}  build_vocab {tb:>7.2} ms  tokenize {tt:>7.2} ms  parti {parts}", strs.len(), vocab.tokens.len());
-}
-
-#[test]
-fn iso_conversione() {
-    let d = |s: &str| match b::to_dedup(&serde_json::Value::String(s.into())) { dedup::Value::Date(dedup::Date::Timestamp(us)) => Some(us), _ => None };
-    assert_eq!(d("1970-01-01T00:00:00Z"), Some(0));
-    assert_eq!(d("2024-01-01T00:00:00Z"), Some(1_704_067_200_000_000));
-    assert_eq!(d("2026-12-04T13:45:07Z"), Some(1_796_391_907_000_000));
-    assert_eq!(d("2024-02-29T23:59:59Z"), Some(1_709_251_199_000_000));
-    assert_eq!(d("ciao"), None);
 }

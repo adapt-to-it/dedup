@@ -228,40 +228,15 @@ struct Enc {
 }
 
 pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
-    // Con il livello 4 riferimenti e token rompono le ripetizioni che colonne, LZ e Huffman
-    // sfrutterebbero, e aiutano solo in parte dei casi (prefissi condivisi tra colonne):
-    // si prova senza e, se le stringhe pesano abbastanza, anche con; si tiene il più corto.
+    // Con il livello 4 riferimenti e token non servono: colonne e LZ con storia condivisa
+    // trovano le stesse ripetizioni, e i riferimenti le spezzerebbero. Misurato sul corpus
+    // simdjson: dimensioni uguali (random +1 punto) e scrittura fino a 4 volte più veloce.
     if opts.entropy && (opts.value_refs || opts.tokens) {
-        let plain = encode_once(roots, &EncodeOptions { value_refs: false, tokens: false, ..opts.clone() });
-        if string_share(roots) < ADAPTIVE_MIN_STRING_SHARE {
-            return plain;
-        }
-        let full = encode_once(roots, opts);
-        return if full.len() < plain.len() { full } else { plain };
+        return encode_once(roots, &EncodeOptions { value_refs: false, tokens: false, ..opts.clone() });
     }
     encode_once(roots, opts)
 }
 
-/// Quota minima di byte di stringa sotto la quale la prova con riferimenti e token non vale il tempo.
-const ADAPTIVE_MIN_STRING_SHARE: f64 = 0.05;
-
-/// Stima della quota di byte di stringa nei dati: stringhe e chiavi per lunghezza, gli altri scalari 8 byte.
-fn string_share(roots: &[Value]) -> f64 {
-    fn walk(v: &Value, s: &mut usize, o: &mut usize) {
-        match v {
-            Value::Str(x) => *s += x.len(),
-            Value::List(xs) => xs.iter().for_each(|x| walk(x, s, o)),
-            Value::Map(kv) => kv.iter().for_each(|(k, x)| {
-                *o += k.len();
-                walk(x, s, o)
-            }),
-            _ => *o += 8,
-        }
-    }
-    let (mut s, mut o) = (0usize, 0usize);
-    roots.iter().for_each(|r| walk(r, &mut s, &mut o));
-    if s + o == 0 { 0.0 } else { s as f64 / (s + o) as f64 }
-}
 
 fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     // Senza riferimenti né token gli scalari non servono: vanno scritti direttamente.

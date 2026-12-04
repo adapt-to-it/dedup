@@ -75,8 +75,13 @@ impl LzEncoder {
         let mut pos = start;
         let mut lit_start = start;
         let mut misses: usize = 0;
+        // match già calcolato per `pos` dal passo lazy precedente
+        let mut next: Option<(usize, Option<Cand>)> = None;
         while pos < end {
-            let cur = self.best(pos, end, &rep);
+            let cur = match next.take() {
+                Some((p, c)) if p == pos => c,
+                _ => self.best(pos, end, &rep),
+            };
             self.index(pos);
             let Some(cur) = cur else {
                 // dati senza ripetizioni: il passo cresce, come in LZ4
@@ -86,12 +91,13 @@ impl LzEncoder {
             };
             misses = 0;
             // lazy di un passo: il letterale in `pos` se in `pos + 1` il match rende almeno 2 punti in più
-            if cur.len < NICE && self
-                .best(pos + 1, end, &rep)
-                .map_or(false, |n| n.score >= cur.score + 2)
-            {
-                pos += 1;
-                continue;
+            if cur.len < NICE {
+                let n = self.best(pos + 1, end, &rep);
+                if n.map_or(false, |n| n.score >= cur.score + 2) {
+                    next = Some((pos + 1, n));
+                    pos += 1;
+                    continue;
+                }
             }
             for p in pos + 1..(pos + cur.len).min(pos + 1 + MAX_INSERT) {
                 self.index(p);
@@ -126,7 +132,7 @@ impl LzEncoder {
         }
         let mut best: Option<Cand> = None;
         for (k, &d) in rep.iter().enumerate() {
-            if d > pos {
+            if d > pos || !same4(&self.buf, pos - d, pos) {
                 continue;
             }
             let len = match_len(&self.buf, pos - d, pos, end);
@@ -143,14 +149,15 @@ impl LzEncoder {
                 break;
             }
             // scarto rapido: un candidato migliore deve coincidere anche sul byte oltre il match attuale
-            if let Some(b) = best {
-                if b.len >= NICE {
-                    break;
-                }
-                if pos + b.len >= end || self.buf[c + b.len] != self.buf[pos + b.len] {
-                    cur = self.chain[c];
-                    continue;
-                }
+            let skip = match best {
+                Some(b) if b.len >= NICE => break,
+                // un candidato migliore deve coincidere anche sul byte oltre il match attuale
+                Some(b) => pos + b.len >= end || self.buf[c + b.len] != self.buf[pos + b.len],
+                None => !same4(&self.buf, c, pos),
+            };
+            if skip {
+                cur = self.chain[c];
+                continue;
             }
             let len = match_len(&self.buf, c, pos, end);
             offer(&mut best, len, d as u64 + 2);
@@ -278,6 +285,12 @@ fn hash(buf: &[u8], p: usize) -> usize {
 }
 
 /// Lunghezza del match tra `c` e `pos`, senza superare `end`. Confronta 8 byte alla volta.
+/// I 4 byte in `c` e in `pos` coincidono (chi chiama garantisce `pos + 4 ≤ len`).
+#[inline]
+fn same4(buf: &[u8], c: usize, pos: usize) -> bool {
+    buf[c..c + 4] == buf[pos..pos + 4]
+}
+
 fn match_len(buf: &[u8], c: usize, pos: usize, end: usize) -> usize {
     let max = end - pos;
     let mut n = 0;
