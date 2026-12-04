@@ -11,7 +11,25 @@ pub const MAX_CODE_LEN: u8 = 12;
 pub const MAX_STREAM_LEN: usize = 1 << 28;
 
 /// Scrive un flusso: lunghezza originale, modo e corpo. Sceglie il modo più corto.
+/// Scrive un flusso scegliendo il più corto fra i modi 0–3.
 pub fn put_stream(out: &mut Vec<u8>, raw: &[u8]) {
+    let start = out.len();
+    put_basic(out, raw);
+    if raw.len() >= 64 {
+        if let Some(body) = crate::lz::put_body(raw) {
+            let lz_len = varint_len(raw.len() as u64) + 1 + body.len();
+            if lz_len < out.len() - start {
+                out.truncate(start);
+                put_varint(out, raw.len() as u64);
+                out.push(3);
+                out.extend_from_slice(&body);
+            }
+        }
+    }
+}
+
+/// Scrive un flusso con i soli modi 0–2 (anche i sotto-flussi del modo LZ).
+pub fn put_basic(out: &mut Vec<u8>, raw: &[u8]) {
     put_varint(out, raw.len() as u64);
     if raw.is_empty() {
         out.push(0);
@@ -77,7 +95,17 @@ pub fn put_stream(out: &mut Vec<u8>, raw: &[u8]) {
 }
 
 /// Legge un flusso scritto da `put_stream` e restituisce i byte originali.
+/// Legge un flusso in uno qualsiasi dei modi 0–3.
 pub fn read_stream(r: &mut Reader) -> Result<Vec<u8>, Error> {
+    read_any(r, true)
+}
+
+/// Legge un flusso con i soli modi 0–2.
+pub fn read_basic(r: &mut Reader) -> Result<Vec<u8>, Error> {
+    read_any(r, false)
+}
+
+fn read_any(r: &mut Reader, lz: bool) -> Result<Vec<u8>, Error> {
     let len = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     if len > MAX_STREAM_LEN {
         return Err(Error::BadBlock);
@@ -89,6 +117,7 @@ pub fn read_stream(r: &mut Reader) -> Result<Vec<u8>, Error> {
             let b = r.u8()?;
             Ok(vec![b; len])
         }
+        3 if lz => crate::lz::read_body(r, len),
         _ => Err(Error::BadBlock),
     }
 }

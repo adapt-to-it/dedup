@@ -249,10 +249,13 @@ Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricost
 | `0` grezzo | i byte così come sono |
 | `1` Huffman | `n` simboli (varint, 1–256) · `n` coppie *(simbolo, lunghezza del codice 1–12)* · lunghezza in byte del flusso di bit (varint) · bit |
 | `2` costante | 1 byte, ripetuto per la lunghezza originale |
+| `3` LZ | numero di sequenze (varint) · 4 sotto-flussi nel formato di questa tabella, solo modi `0–2`: *letterali*, *lunghezze letterali*, *lunghezze match*, *distanze* |
+
+**Modo LZ.** Il flusso è una serie di sequenze `(L, M, D)`: copia i prossimi `L` byte dal sotto-flusso *letterali*, poi copia `M + 4` byte a partire da `D + 1` byte prima della posizione corrente (le copie possono sovrapporsi, come in LZ77). `L`, `M`, `D` sono varint, nell'ordine delle sequenze, ciascuno nel proprio sotto-flusso. Dopo l'ultima sequenza si copiano i letterali rimasti. Il decoder rifiuta una distanza oltre i byte già prodotti, sotto-flussi non consumati del tutto e un totale diverso dalla lunghezza originale. Come trovare i match è una scelta dell'encoder.
 
 **Huffman canonico.** I codici si assegnano ordinando i simboli per (lunghezza, valore del byte) crescenti, a partire dal codice `0`, come in deflate. Bit scritti dal più significativo, ultimo byte completato con zeri. Lunghezza massima del codice 12 bit. Un flusso con un solo simbolo usa il modo `2`.
 
-L'encoder sceglie il modo per ogni flusso (di norma il più corto). Il decoder accetta tutti e tre.
+L'encoder sceglie il modo per ogni flusso (di norma il più corto). Il decoder accetta tutti e quattro.
 
 ---
 

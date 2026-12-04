@@ -5,6 +5,7 @@ pub mod tokens;
 pub mod decode;
 pub mod encode;
 pub mod huffman;
+pub mod lz;
 pub mod entropy;
 
 pub use decode::{decode, decode_block};
