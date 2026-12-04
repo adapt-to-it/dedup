@@ -1,4 +1,5 @@
 //! Scelta dei token e suddivisione delle stringhe (SPEC §5.4, §6.3, §13). Non normativo.
+use crate::wire::varint_len;
 use ahash::AHashMap;
 use aho_corasick::{AhoCorasick, MatchKind};
 use std::ops::Range;
@@ -80,9 +81,48 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
             u * (len - 1) > len + 2
         })
         .collect();
-    kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+    ordina(&mut kept);
 
-    let tokens: Vec<String> = kept.iter().map(|(c, _)| c.to_string()).collect();
+    // Potatura per uso reale, al più 3 giri: si tokenizza con il vocabolario corrente
+    // e si tiene un token solo se gli usi effettivi ripagano il costo del suo indice.
+    for _ in 0..3 {
+        let vocab = vocab_di(&kept);
+        let mut real = vec![0u64; kept.len()];
+        for (k, &s) in names.iter().enumerate() {
+            let w = sorted[k].1;
+            for part in vocab.tokenize(s) {
+                if let Part::Token(id) = part {
+                    real[id as usize] += w;
+                }
+            }
+        }
+        let prima = kept.len();
+        kept = kept
+            .iter()
+            .zip(real)
+            .enumerate()
+            .filter_map(|(r, (&(c, _), u))| {
+                let len = c.len() as i64;
+                let guadagno = len - varint_len(2 * r as u64) as i64;
+                (guadagno > 0 && u as i64 * guadagno > len + 1).then_some((c, u))
+            })
+            .collect();
+        ordina(&mut kept);
+        if kept.len() == prima {
+            break;
+        }
+    }
+    vocab_di(&kept)
+}
+
+/// Ordine dei token: usi decrescenti, a parità di pari byte crescenti.
+fn ordina(v: &mut [(&str, u64)]) {
+    v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+}
+
+/// Vocabolario con i token di `ordinati`, nell'ordine dato (l'indice è la posizione).
+fn vocab_di(ordinati: &[(&str, u64)]) -> Vocab {
+    let tokens: Vec<String> = ordinati.iter().map(|(c, _)| c.to_string()).collect();
     let ac = (!tokens.is_empty()).then(|| {
         AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
@@ -222,14 +262,6 @@ mod tests {
         (0..n).map(|_| PEZZI[rng.below(PEZZI.len())]).collect()
     }
 
-    /// Converte la parte del modulo ottimizzato in quella del riferimento.
-    fn come_riferimento(p: Part) -> tokens_ref::Part {
-        match p {
-            Part::Token(id) => tokens_ref::Part::Token(id),
-            Part::Lit(r) => tokens_ref::Part::Lit(r),
-        }
-    }
-
     #[test]
     fn varianti_condividono_un_token() {
         let strings = [("attivo", 3), ("attiva", 3), ("attivi", 3), ("attività", 3)];
@@ -268,7 +300,7 @@ mod tests {
     }
 
     #[test]
-    fn uguale_al_riferimento() {
+    fn potatura_per_uso_reale() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
         for _ in 0..200 {
             let n = 1 + rng.below(30);
@@ -278,7 +310,7 @@ mod tests {
                 let c = 1 + rng.below(5) as u32;
                 owned.push((s, c));
             }
-            // Qualche duplicato: il riferimento somma le occorrenze, così come i pesi.
+            // Qualche duplicato: i pesi si sommano.
             let duplicati = rng.below(4);
             for _ in 0..duplicati {
                 let i = rng.below(owned.len());
@@ -289,7 +321,30 @@ mod tests {
 
             let v = build_vocab(&input);
             let r = tokens_ref::build_vocab(&input);
-            assert_eq!(v.tokens, r.tokens);
+            assert!(v.tokens.len() <= r.tokens.len());
+
+            // Usi reali: occorrenze pesate di ogni token nella tokenizzazione finale.
+            let mut pesi: AHashMap<&str, u64> = AHashMap::new();
+            for (s, c) in &input {
+                *pesi.entry(*s).or_insert(0) += u64::from(*c);
+            }
+            let mut usi = vec![0u64; v.tokens.len()];
+            for (s, w) in &pesi {
+                for p in v.tokenize(s) {
+                    if let Part::Token(id) = p {
+                        usi[id as usize] += *w;
+                    }
+                }
+            }
+            for (idx, t) in v.tokens.iter().enumerate() {
+                let len = t.len() as i64;
+                let guadagno = len - varint_len(2 * idx as u64) as i64;
+                assert!(usi[idx] > 0, "token inutilizzato {t:?}");
+                assert!(
+                    guadagno > 0 && usi[idx] as i64 * guadagno > len + 1,
+                    "token {t:?} sotto la soglia"
+                );
+            }
 
             // Stringhe dell'insieme e stringhe nuove, con caratteri a caso.
             let mut prova: Vec<String> = owned.iter().map(|(s, _)| s.clone()).collect();
@@ -297,9 +352,8 @@ mod tests {
                 prova.push(stringa_casuale(&mut rng));
             }
             for s in &prova {
-                let parti: Vec<tokens_ref::Part> =
-                    v.tokenize(s).into_iter().map(come_riferimento).collect();
-                assert_eq!(parti, r.tokenize(s), "stringa {s:?}");
+                let parts = v.tokenize(s);
+                assert_eq!(ricostruisci(&v, s, &parts), *s);
             }
         }
     }
