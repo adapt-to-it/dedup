@@ -1,0 +1,289 @@
+# deDUP — specifica del formato v0 (bozza)
+
+> Nome: **deDUP**. Estensione proposta: `.ddup`. Magic: `DDUP`.
+> Stato: **bozza**. Le sezioni marcate *[DECISO]* sono fissate; quelle marcate *[PROVVISORIO]* sono proposte da validare con il prototipo e i benchmark.
+
+---
+
+## 1. Principi *[DECISO]*
+
+1. **Si parte dal dato, non dal testo.** Il formato rappresenta un modello di dati proprio (§2), non è una codifica del JSON.
+2. **Messaggio autosufficiente.** Tutto ciò che serve a decodificare viaggia nel messaggio: nessun dizionario esterno.
+3. **Legenda a due livelli.** Una legenda globale per il messaggio, più una Δlegenda facoltativa per ogni blocco. Un blocco dipende solo dalla legenda globale, mai da altri blocchi.
+4. **Decoder semplice, encoder libero.** La specifica descrive *come leggere*. Come l'encoder trova le ripetizioni (hash, SIMD, tokenizzazione) non è normativo: un encoder che non deduplica nulla produce comunque un messaggio valido.
+5. **Indipendente dal linguaggio.** La specifica è il contratto. Ogni implementazione deve superare la suite di conformità (§12).
+6. **Mai più pesante del necessario.** Se la legenda non si ripaga, l'encoder può ometterla e scrivere tutto in forma letterale.
+
+---
+
+## 2. Modello dei dati
+
+| Tipo | Descrizione | Stato |
+|---|---|---|
+| `null` | assenza di valore | DECISO |
+| `bool` | vero/falso | DECISO |
+| `int` | intero con segno a 64 bit | DECISO |
+| `float` | IEEE 754, 32 o 64 bit | DECISO |
+| `string` | sequenza UTF-8 valida | DECISO |
+| `bytes` | binario puro | DECISO |
+| `list` | sequenza ordinata di valori | DECISO |
+| `map` | coppie chiave → valore, chiavi solo `string` | DECISO |
+| `date` | istante, istante con fuso, data, ora (stile SQL, §6.4) | DECISO |
+| `decimal` | decimale esatto: mantissa intera + scala (§6.5) | DECISO |
+
+Note di mappatura per i linguaggi:
+- `int` oltre ±2⁵³ in JavaScript → `BigInt`.
+- `map` preserva l'ordine di inserimento delle chiavi (necessario per le forme, §5.2).
+
+---
+
+## 3. Primitive di codifica *[DECISO]*
+
+- **varint**: intero senza segno LEB128 (7 bit per byte, bit alto = "continua"). Valori 0–127 occupano 1 byte, 128–16.383 ne occupano 2. Tutti gli indici della legenda sono varint.
+- **zvarint**: intero con segno in codifica zigzag (`(n << 1) ^ (n >> 63)`), poi varint. Usato da `date` e `decimal`.
+- **float**: little-endian.
+- **Stringhe**: byte UTF-8 grezzi, preceduti dalla lunghezza in byte.
+
+---
+
+## 4. Struttura del messaggio *[DECISO]*
+
+```
+┌──────────────────┐
+│ HEADER           │
+├──────────────────┤
+│ LEGENDA GLOBALE  │  chiavi, forme, valori, token
+├──────────────────┤
+│ BLOCCO 1         │  Δlegenda₁ (facoltativa) + dati
+│ BLOCCO 2         │  Δlegenda₂ (facoltativa) + dati
+│ ...              │
+├──────────────────┤
+│ INDICE BLOCCHI   │  facoltativo
+├──────────────────┤
+│ TRAILER          │  facoltativo, presente se c'è l'indice
+└──────────────────┘
+```
+
+### 4.1 Header *[PROVVISORIO]*
+
+| Campo | Dimensione | Contenuto |
+|---|---|---|
+| magic | 4 byte | `DDUP` (`0x44 0x44 0x55 0x50`) |
+| versione | 1 byte | `0x00` per la v0 |
+| flag | 1 byte | vedi sotto |
+| lunghezza legenda globale | varint | byte della sezione legenda; `0` = nessuna legenda |
+
+Bit dei flag:
+
+| Bit | Significato |
+|---|---|
+| 0 | livello 1: forme attive |
+| 1 | livello 2: riferimenti a valori attivi |
+| 2 | livello 3: stringhe tokenizzate attive |
+| 3 | livello 4: codifica a entropia (riservato, non in v0) |
+| 4 | indice blocchi + trailer presenti |
+| 5 | checksum CRC32C per blocco presente |
+| 6–7 | riservati, devono essere `0` |
+
+Un decoder v0 che trova un bit riservato a `1` deve rifiutare il messaggio.
+
+---
+
+## 5. Legenda *[DECISO nella struttura, PROVVISORIO nei byte]*
+
+La legenda contiene quattro sezioni, sempre in quest'ordine. Ogni sezione inizia con il numero di voci (varint); una sezione vuota è il solo byte `0x00`.
+
+### 5.1 Chiavi
+Per ogni voce: `lunghezza (varint)` + byte UTF-8.
+
+### 5.2 Forme
+Una forma è un insieme ordinato di chiavi condiviso da più oggetti.
+Per ogni voce: `numero di chiavi (varint)` + `indice chiave (varint)` × N.
+
+### 5.3 Valori
+Valori scalari ripetuti (tipicamente stringhe). Ogni voce è un valore codificato come nel corpo (§6), ma solo di tipo scalare (non `list`, `map`, oggetto con forma).
+
+### 5.4 Token
+Frammenti di stringa (radici, prefissi, suffissi) usati dalle stringhe tokenizzate (§6.3).
+Per ogni voce: `lunghezza (varint)` + byte. Un token non è necessariamente UTF-8 valido da solo; la stringa ricostruita deve esserlo.
+
+### 5.5 Spazio degli indici
+Per ogni sezione, gli indici sono unici:
+
+```
+0 … G−1        voci della legenda globale
+G … G+D−1      voci della Δlegenda del blocco corrente
+```
+
+La Δlegenda di un blocco ha la stessa struttura della legenda globale e vale solo dentro quel blocco.
+
+**Ordine per frequenza (raccomandato all'encoder, non normativo).** In ogni sezione le voci vanno ordinate per numero di usi decrescente. Così le più usate cadono negli indici più bassi:
+
+| Dove | Indici con costo minimo |
+|---|---|
+| riferimento a valore, forma (parametro nel tag) | 0–14 → 1 byte in totale |
+| chiave, voce di forma (varint) | 0–127 → 1 byte |
+| token dentro una stringa tokenizzata (`p = 2 × indice`) | 0–63 → 1 byte |
+
+Il decoder non dipende dall'ordine.
+
+### 5.6 Ripetizione della legenda globale (canali con perdite)
+Un blocco può contenere una copia integrale della legenda globale (flag di blocco, §7). Serve a chi si collega a metà flusso o ha perso l'inizio. Sui canali affidabili non si usa.
+
+---
+
+## 6. Codifica dei valori *[PROVVISORIO]*
+
+Ogni valore inizia con un **byte di tag**: 4 bit alti = tipo, 4 bit bassi = parametro breve. Il parametro `0–14` è il valore diretto; `15` significa "segue un varint".
+
+| Tipo (hex) | Significato | 4 bit bassi |
+|---|---|---|
+| `0` | costante | `0` null, `1` false, `2` true |
+| `1` | int ≥ 0 | valore (0–14) o 15 → varint |
+| `2` | int < 0 | n, con valore = −1 − n |
+| `3` | float | `0` = f32 (4 byte), `1` = f64 (8 byte) |
+| `4` | string letterale | lunghezza in byte |
+| `5` | string tokenizzata | numero di parti |
+| `6` | bytes | lunghezza |
+| `7` | list | numero di elementi |
+| `8` | map libera | numero di coppie |
+| `9` | oggetto con forma | indice della forma |
+| `A` | riferimento a valore | indice nella sezione valori |
+| `B` | date | sottotipo (§6.4) |
+| `C` | decimal | sottotipo (§6.5) |
+| `D–F` | — | riservati |
+
+### 6.1 Map libera (`8`)
+Per ogni coppia: `indice chiave (varint)` + valore. Le chiavi stanno sempre nella legenda (globale o Δ).
+
+### 6.2 Oggetto con forma (`9`)
+Seguono solo i valori, nell'ordine delle chiavi della forma. Nessuna chiave nel corpo.
+
+### 6.3 String tokenizzata (`5`)
+Seguono N parti. Ogni parte è un varint `p`:
+- `p` pari → token con indice `p / 2`;
+- `p` dispari → letterale di lunghezza `(p − 1) / 2`, seguito da quei byte.
+
+Così token e testo letterale si distinguono senza caratteri di escape.
+
+Esempio: `"attività"` con token `T7 = "attiv"` → `0x52` (2 parti) · `0x0E` (T7) · `0x09` (letterale da 4 byte) · `ità`.
+
+### 6.4 Date (`B`) — stile SQL
+
+| Sottotipo | Equivalente SQL | Seguono |
+|---|---|---|
+| `0` | `TIMESTAMP` UTC | zvarint: microsecondi dal 1970-01-01T00:00:00Z |
+| `1` | `TIMESTAMP WITH TIME ZONE` | zvarint: microsecondi UTC · zvarint: offset del fuso in minuti |
+| `2` | `DATE` | zvarint: giorni dal 1970-01-01 |
+| `3` | `TIME` | varint: microsecondi dalla mezzanotte locale |
+| `4–15` | — | riservati |
+
+Il sottotipo `1` conserva l'offset (es. `+60`), non il nome del fuso (`Europe/Rome`).
+
+### 6.5 Decimal (`C`) — stile SQL `DECIMAL(p, s)`
+
+Valore = `mantissa × 10^(−scala)`.
+
+| Sottotipo | Seguono |
+|---|---|
+| `0` | zvarint: mantissa (entro 64 bit) · varint: scala |
+| `1` | varint: lunghezza N · N byte: mantissa in complemento a due big-endian · varint: scala |
+| `2–15` | riservati |
+
+Esempio: `123.45` → `0xC0` · zvarint(12345) · `0x02`.
+
+---
+
+## 7. Blocchi *[PROVVISORIO]*
+
+Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco contiene solo valori radice interi.
+
+| Campo | Contenuto |
+|---|---|
+| flag blocco | 1 byte: bit 0 = contiene copia della legenda globale; bit 1 = contiene Δlegenda |
+| [copia legenda globale] | se bit 0 |
+| [lunghezza Δlegenda + Δlegenda] | se bit 1 |
+| numero di valori radice | varint |
+| lunghezza dati | varint, in byte |
+| dati | i valori radice codificati |
+| [CRC32C] | 4 byte, se il flag di header bit 5 è attivo |
+
+Un singolo valore radice molto grande (per esempio una `list` enorme) va spezzato dall'encoder in più valori radice: è una scelta dell'applicazione, non del formato.
+
+---
+
+## 8. Indice blocchi e trailer *[PROVVISORIO]*
+
+**Indice:** numero di blocchi (varint), poi per ogni blocco `offset dall'inizio del messaggio (varint)` + `numero di valori radice (varint)`.
+
+**Trailer:** 8 byte fissi alla fine del messaggio = offset dell'indice (u64 little-endian). Il lettore che vuole l'accesso casuale legge gli ultimi 8 byte, poi l'indice, poi la legenda globale, poi salta al blocco.
+
+---
+
+## 9. Esempio
+
+Dati:
+```
+[ {id: 1, nome: "Mario", stato: "attivo"},
+  {id: 2, nome: "Luca",  stato: "attivo"} ]
+```
+
+Legenda globale:
+- chiavi: `#0 "id"`, `#1 "nome"`, `#2 "stato"` → 15 byte
+- forme: `F0 = {#0, #1, #2}` → 5 byte
+- valori: `V0 "attivo"` → 8 byte
+- token: nessuno → 1 byte
+
+Corpo:
+```
+0x72              list di 2
+  0x90            oggetto, forma F0
+    0x11          id = 1
+    0x45 "Mario"  string da 5
+    0xA0          riferimento V0
+  0x90
+    0x12
+    0x44 "Luca"
+    0xA0
+```
+Corpo = 18 byte. Totale con header e blocco ≈ 57 byte, contro 82 del JSON compatto. Il vantaggio cresce con il numero di record, perché la legenda si paga una volta sola.
+
+---
+
+## 10. Regola di convenienza (encoder, non normativa)
+
+Una voce entra nella legenda solo se:
+
+```
+occorrenze × (costo_letterale − costo_riferimento) > costo_voce_in_legenda
+```
+
+Una voce entra nella legenda globale se è usata in più blocchi, altrimenti nella Δlegenda del blocco.
+
+---
+
+## 11. Accelerazione hardware (encoder, non normativa)
+
+Base garantita: **SSE2** (x86-64) e **NEON** (ARMv8).
+- Hash dei frammenti: `CRC32C` (SSE4.2 / ARMv8 CRC) oppure moltiplicazione 64×64.
+- Tabelle di conteggio: Swiss Table dimensionata su L1/L2.
+- Confronto ed estensione delle corrispondenze: `PCMPEQB`+`PMOVMSKB` / `CMEQ`+`SHRN`, poi `TZCNT` / `RBIT`+`CLZ`.
+- Facoltativi, scelti a runtime: AVX2, AVX-512 (`VPCONFLICT`), SVE2 (`MATCH`, `HISTCNT`).
+
+---
+
+## 12. Conformità
+
+- **Decoder:** suite di file di riferimento `byte → dati attesi`, compresi i messaggi da rifiutare (bit riservati, indici fuori legenda, UTF-8 non valido, CRC errato).
+- **Encoder:** verificato sul round-trip, `dati → byte → dati` identici. I byte prodotti non sono confrontati: l'encoder è libero di ottimizzare.
+- **Codifica canonica:** rimandata alla v1.
+
+---
+
+## 13. Decisioni rimandate
+
+| Tema | Destinazione | Nota |
+|---|---|---|
+| Codifica a entropia (Huffman/ANS) sugli indici | v1 | bit 3 dei flag già riservato |
+| Codifica canonica | v1 | richiede di normare l'intero algoritmo dell'encoder |
+| Algoritmo di scelta dei token | encoder, non normativo | prototipo: confini naturali + prefisso comune tra stringhe ordinate; BPE appreso come opzione futura |
