@@ -83,6 +83,8 @@ struct Walker<'a, S> {
     prec_int: AHashMap<usize, i64>,
     /// ultima data UTC di ogni flusso (§7.1), `0` all'inizio del blocco
     prec_date: AHashMap<usize, i64>,
+    /// ultima mantissa di float decimale di ogni flusso (§7.1), `0` all'inizio del blocco
+    prec_dec: AHashMap<usize, i64>,
     /// primo id libero: il flusso 0 esiste sempre
     next: usize,
 }
@@ -96,6 +98,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             planes: AHashMap::new(),
             prec_int: AHashMap::new(),
             prec_date: AHashMap::new(),
+            prec_dec: AHashMap::new(),
             next: 1,
         }
     }
@@ -258,6 +261,33 @@ impl<'a, S: Sink> Walker<'a, S> {
         Ok(())
     }
 
+    /// Float decimale (`32`): tag e scala nel flusso, mantissa come delta nei piani.
+    fn dec_float(&mut self, stream: usize, tag: u8) -> Result<(), Error> {
+        self.sink.put(stream, tag);
+        let prec = self.prec_dec.get(&stream).copied().unwrap_or(0);
+        if S::PACKING {
+            let m = unzigzag(self.varint(stream, false)?);
+            let s = self.sink.get(stream)?;
+            self.sink.put(stream, s);
+            self.prec_dec.insert(stream, m);
+            let mut buf = Vec::new();
+            put_zvarint(&mut buf, m.wrapping_sub(prec));
+            for (k, &b) in buf.iter().enumerate() {
+                let p = self.plane(stream, k);
+                self.sink.put(p, b);
+            }
+        } else {
+            let s = self.sink.get(stream)?;
+            let m = prec.wrapping_add(self.read_delta(stream)?);
+            self.prec_dec.insert(stream, m);
+            let mut buf = Vec::new();
+            put_zvarint(&mut buf, m);
+            buf.push(s);
+            self.put_all(stream, &buf);
+        }
+        Ok(())
+    }
+
     /// Un valore (§6). `stream` è il flusso corrente, `depth` il livello di annidamento.
     fn value(&mut self, stream: usize, depth: usize) -> Result<(), Error> {
         if depth > MAX_DEPTH {
@@ -270,6 +300,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             0x1 | 0x2 => return self.int(stream, ty, low),
             0xB if low == 0 && S::PACKING => return self.date_utc(stream),
             0xD if !S::PACKING => return self.marker(stream, tag),
+            0x3 if low == 2 => return self.dec_float(stream, tag),
             _ => {}
         }
         // gli altri tag passano nel flusso così come sono
@@ -594,6 +625,18 @@ mod tests {
         put_tag(&mut d, 1, 0);
         put_tag(&mut d, 2, 0);
         roundtrip(&d, 6, &[]);
+    }
+
+    #[test]
+    fn dec_float_column_roundtrip() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 5);
+        for (m, s) in [(-6561i64, 2u8), (-6560, 2), (123_456_789, 6), (0, 0), (-(1i64 << 53), 22)] {
+            put_tag(&mut d, 3, 2);
+            put_zvarint(&mut d, m);
+            d.push(s);
+        }
+        roundtrip(&d, 1, &[]);
     }
 
     #[test]

@@ -141,7 +141,7 @@ Ogni valore inizia con un **byte di tag**: 4 bit alti = tipo, 4 bit bassi = para
 | `0` | costante | `0` null, `1` false, `2` true |
 | `1` | int ≥ 0 | valore (0–14) o 15 → varint |
 | `2` | int < 0 | n, con valore = −1 − n |
-| `3` | float | `0` = f32 (4 byte), `1` = f64 (8 byte) |
+| `3` | float | `0` = f32 (4 byte), `1` = f64 (8 byte), `2` = decimale (§6.6) |
 | `4` | string letterale | lunghezza in byte |
 | `5` | string tokenizzata | numero di parti |
 | `6` | bytes | lunghezza |
@@ -194,6 +194,12 @@ Esempio: `123.45` → `0xC0` · zvarint(12345) · `0x02`.
 
 ---
 
+### 6.6 Float decimale (tag `32`)
+
+Payload: `zvarint(m)` seguito da un byte di scala `s`. Il valore è il float64 `m / 10^s`, calcolato come divisione IEEE tra `m` e `10^s`, entrambi esatti in float64. Vincoli: `|m| ≤ 2^53` e `s ≤ 22`; fuori da questi limiti il decoder rifiuta il valore. Con questi vincoli la divisione è correttamente arrotondata, quindi il risultato coincide con la lettura del decimale `m·10^-s`.
+
+L'encoder usa la rappresentazione decimale più corta che rilegge esattamente il float (stessi bit) e la sceglie solo se è più breve della forma binaria (`30` o `31`). `-0.0`, NaN e infiniti restano binari. Un decoder non deve mai produrre un valore diverso da `m / 10^s`.
+
 ## 7. Blocchi *[PROVVISORIO]*
 
 Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco contiene solo valori radice interi.
@@ -230,7 +236,8 @@ Ogni byte (tag, varint, payload) va nel flusso corrente al momento in cui viene 
 - un **int** (tag `1x`/`2x`) il cui valore `v` sta in un i64 si scrive in `S` come marcatore `D0`, seguito da `zvarint(v − prec_int[S])` (sottrazione i64 modulare); poi `prec_int[S] = v`. Gli int fuori dall'intervallo i64 restano con i byte originali.
 - una **date istante UTC** (tag `B0`) si scrive come marcatore `D1`, seguito da `zvarint(µs − prec_date[S])` (modulare); poi `prec_date[S] = µs`.
 - `prec_int[S]` e `prec_date[S]` partono da `0` in ogni blocco.
-- i byte del **varint di delta** dopo `D0`/`D1` e del **payload di un float** (tag `30`/`31`) non vanno in `S`: il byte di posizione `k` (da `0`) va nel flusso *piano* `p(S, k)`. Il marcatore o il tag restano in `S`.
+- un **float decimale** (tag `32`): tag e scala restano in `S`; la mantissa `m` si scrive come `zvarint(m − prec_dec[S])` (modulare), poi `prec_dec[S] = m`; `prec_dec[S]` parte da `0` in ogni blocco.
+- i byte del **varint di delta** dopo `D0`/`D1`, della **mantissa delta** di un float decimale e del **payload di un float** (tag `30`/`31`) non vanno in `S`: il byte di posizione `k` (da `0`) va nel flusso *piano* `p(S, k)`. Il marcatore o il tag restano in `S`.
 - i flussi piano ricevono il numero successivo libero alla loro prima comparsa, come le colonne.
 
 Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricostruisce il valore e riscrive la codifica di §6 nella forma minima (parametro diretto fino a 14). Per questo, con il livello 4, l'encoder deve usare per int e date `B0` la codifica minima. I marcatori `D0` e `D1` esistono solo nei flussi impacchettati: nei dati di §6 il tipo `D` resta riservato.

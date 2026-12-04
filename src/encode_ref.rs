@@ -323,9 +323,17 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
         Value::Int(n) if *n >= 0 => put_tag(out, T_UINT, *n as u64),
         Value::Int(n) => put_tag(out, T_NINT, (!*n) as u64),
         Value::Float(f) => {
-            // f32 quando il valore non cambia, altrimenti f64.
+            // decimale (§6.6) se più corto; poi f32 quando il valore non cambia, altrimenti f64.
             let narrow = *f as f32;
-            if f64::from(narrow) == *f {
+            let bin_len = if f64::from(narrow) == *f { 5 } else { 9 };
+            let dec = crate::wire::dec_float(*f).filter(|&(m, _)| {
+                2 + crate::wire::varint_len(((m << 1) ^ (m >> 63)) as u64) < bin_len
+            });
+            if let Some((m, s)) = dec {
+                put_tag(out, T_FLOAT, 2);
+                crate::wire::put_zvarint(out, m);
+                out.push(s);
+            } else if f64::from(narrow) == *f {
                 put_tag(out, T_FLOAT, 0);
                 out.extend_from_slice(&narrow.to_le_bytes());
             } else {

@@ -121,3 +121,30 @@ fn level4_entropy() {
     let o = EncodeOptions { entropy: true, ..Default::default() };
     assert_eq!(decode(&encode(&empty, &o)).unwrap(), empty);
 }
+
+#[test]
+fn float_decimali_esatti() {
+    // Ogni float deve tornare con gli stessi bit, qualunque forma scelga l'encoder.
+    let mut xs = vec![-65.61, 0.1, 0.5, 1.0, -0.0, 0.0, 1e22, 1e23, 1e-7, 123456.789, 3.141592653589793,
+        f64::MAX, f64::MIN_POSITIVE, 5e-324, 9007199254740993.0, -45.123456789012345, 2.5e-300, f64::NAN, f64::INFINITY];
+    let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+    for i in 0..20_000 {
+        x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+        xs.push(if i % 2 == 0 { f64::from_bits(x) } else { (x % 2_000_000) as f64 / 10f64.powi((x % 9) as i32) - 1000.0 });
+    }
+    let roots: Vec<Value> = xs.iter().map(|&f| Value::Float(f)).collect();
+    for o in [EncodeOptions::default(), EncodeOptions { entropy: true, ..EncodeOptions::default() }] {
+        let back = decode(&encode(&roots, &o)).expect("decodifica");
+        assert_eq!(back.len(), roots.len());
+        for (a, b) in roots.iter().zip(&back) {
+            match (a, b) {
+                (Value::Float(p), Value::Float(q)) => assert_eq!(p.to_bits(), q.to_bits(), "{p} → {q}"),
+                _ => panic!("tipo cambiato"),
+            }
+        }
+    }
+    // -65.61 occupa 4 byte (tag, mantissa, scala) invece di 9
+    let one = encode(&[Value::Float(-65.61)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    let wide = encode(&[Value::Float(f64::from_bits(0x4050_A000_0000_0001))], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    assert_eq!(wide.len() - one.len(), 5);
+}
