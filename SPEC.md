@@ -244,7 +244,7 @@ Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricost
 
 **Scelte dell'encoder con il livello 4 (non normativo).** Con il livello 4 l'encoder non crea riferimenti a numeri e date: delta e piani li comprimono meglio. Riferimenti e token si provano solo se le stringhe superano circa il 5% dei dati; l'encoder codifica il messaggio con e senza e tiene il più corto. Il vocabolario dei token si costruisce su un campione di al massimo 256 KB di stringhe distinte. Il formato non cambia: un decoder legge entrambe le varianti.
 
-**Limiti del decoder.** Un decoder rifiuta un flusso con lunghezza originale oltre 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma).
+**Limiti del decoder.** Un decoder rifiuta un blocco in cui la somma delle lunghezze originali dei flussi supera 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma).
 
 **Formato impacchettato.**
 
@@ -260,7 +260,13 @@ Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricost
 | `2` costante | 1 byte, ripetuto per la lunghezza originale |
 | `3` LZ | numero di sequenze (varint) · 4 sotto-flussi nel formato di questa tabella, solo modi `0–2`: *letterali*, *lunghezze letterali*, *lunghezze match*, *distanze* |
 
-**Modo LZ.** Il flusso è una serie di sequenze `(L, M, D)`: copia i prossimi `L` byte dal sotto-flusso *letterali*, poi copia `M + 4` byte a partire da `D + 1` byte prima della posizione corrente (le copie possono sovrapporsi, come in LZ77). `L`, `M`, `D` sono varint, nell'ordine delle sequenze, ciascuno nel proprio sotto-flusso. Dopo l'ultima sequenza si copiano i letterali rimasti. Il decoder rifiuta una distanza oltre i byte già prodotti, sotto-flussi non consumati del tutto e un totale diverso dalla lunghezza originale. Come trovare i match è una scelta dell'encoder.
+**Modo LZ.** Il flusso è una serie di sequenze `(L, M, C)`: copia i prossimi `L` byte dal sotto-flusso *letterali*, poi copia `M + 4` byte a partire da `D` byte prima della posizione corrente (le copie possono sovrapporsi, come in LZ77). `L`, `M`, `C` sono varint, nell'ordine delle sequenze, ciascuno nel proprio sotto-flusso. Dopo l'ultima sequenza si copiano i letterali rimasti.
+
+*Storia condivisa.* La posizione corrente si conta sulla concatenazione dei byte originali di tutti i flussi del blocco già decodificati (in ordine di id, qualunque sia il loro modo) seguita dal flusso in corso: `D` può risalire dentro i flussi precedenti. I sotto-flussi del modo LZ non fanno parte della storia.
+
+*Distanze ripetute.* Ogni flusso in modo LZ parte con `rep = [1, 4, 8]`. Il codice `C` vale: `0`, `1`, `2` → `D = rep[C]`, e quel valore si sposta in testa a `rep`; `C ≥ 3` → `D = C − 2`, inserito in testa a `rep` (l'ultimo esce).
+
+Il decoder rifiuta una distanza oltre i byte di storia già prodotti, sotto-flussi non consumati del tutto e un totale diverso dalla lunghezza originale. Come trovare i match è una scelta dell'encoder.
 
 **Huffman canonico.** I codici si assegnano ordinando i simboli per (lunghezza, valore del byte) crescenti, a partire dal codice `0`, come in deflate. Bit scritti dal più significativo, ultimo byte completato con zeri. Lunghezza massima del codice 12 bit. Un flusso con un solo simbolo usa il modo `2`.
 

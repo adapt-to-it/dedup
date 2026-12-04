@@ -7,23 +7,21 @@ use std::collections::BinaryHeap;
 /// Lunghezza massima di un codice, in bit.
 pub const MAX_CODE_LEN: u8 = 12;
 
-/// Lunghezza originale massima di un flusso accettata in lettura (SPEC §7.1).
+/// Somma massima delle lunghezze originali dei flussi di un blocco (SPEC §7.1).
 pub const MAX_STREAM_LEN: usize = 1 << 28;
 
-/// Scrive un flusso: lunghezza originale, modo e corpo. Sceglie il modo più corto.
 /// Scrive un flusso scegliendo il più corto fra i modi 0–3.
-pub fn put_stream(out: &mut Vec<u8>, raw: &[u8]) {
+/// `lz` è il match finder del blocco: riceve ogni flusso, che diventa storia per i successivi.
+pub fn put_stream(out: &mut Vec<u8>, raw: &[u8], lz: &mut crate::lz::LzEncoder) {
     let start = out.len();
     put_basic(out, raw);
-    if raw.len() >= 64 {
-        if let Some(body) = crate::lz::put_body(raw) {
-            let lz_len = varint_len(raw.len() as u64) + 1 + body.len();
-            if lz_len < out.len() - start {
-                out.truncate(start);
-                put_varint(out, raw.len() as u64);
-                out.push(3);
-                out.extend_from_slice(&body);
-            }
+    if let Some(body) = lz.put_body(raw) {
+        let lz_len = varint_len(raw.len() as u64) + 1 + body.len();
+        if lz_len < out.len() - start {
+            out.truncate(start);
+            put_varint(out, raw.len() as u64);
+            out.push(3);
+            out.extend_from_slice(&body);
         }
     }
 }
@@ -94,30 +92,43 @@ pub fn put_basic(out: &mut Vec<u8>, raw: &[u8]) {
     }
 }
 
-/// Legge un flusso scritto da `put_stream` e restituisce i byte originali.
-/// Legge un flusso in uno qualsiasi dei modi 0–3.
-pub fn read_stream(r: &mut Reader) -> Result<Vec<u8>, Error> {
-    read_any(r, true)
+/// Legge un flusso in uno qualsiasi dei modi 0–3 e lo aggiunge a `hist`, la storia del blocco.
+pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<Vec<u8>, Error> {
+    let len = read_len(r)?;
+    if len > MAX_STREAM_LEN - hist.len().min(MAX_STREAM_LEN) {
+        return Err(Error::BadBlock);
+    }
+    let start = hist.len();
+    match r.u8()? {
+        3 => crate::lz::read_body(r, len, hist)?,
+        m => hist.extend_from_slice(&read_mode(r, m, len)?),
+    }
+    Ok(hist[start..].to_vec())
 }
 
 /// Legge un flusso con i soli modi 0–2.
 pub fn read_basic(r: &mut Reader) -> Result<Vec<u8>, Error> {
-    read_any(r, false)
+    let len = read_len(r)?;
+    let m = r.u8()?;
+    read_mode(r, m, len)
 }
 
-fn read_any(r: &mut Reader, lz: bool) -> Result<Vec<u8>, Error> {
+fn read_len(r: &mut Reader) -> Result<usize, Error> {
     let len = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     if len > MAX_STREAM_LEN {
         return Err(Error::BadBlock);
     }
-    match r.u8()? {
+    Ok(len)
+}
+
+fn read_mode(r: &mut Reader, mode: u8, len: usize) -> Result<Vec<u8>, Error> {
+    match mode {
         0 => Ok(r.take(len)?.to_vec()),
         1 => read_huffman(r, len),
         2 => {
             let b = r.u8()?;
             Ok(vec![b; len])
         }
-        3 if lz => crate::lz::read_body(r, len),
         _ => Err(Error::BadBlock),
     }
 }
@@ -270,14 +281,14 @@ mod tests {
 
     fn encode(raw: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
-        put_stream(&mut out, raw);
+        put_stream(&mut out, raw, &mut crate::lz::LzEncoder::new());
         out
     }
 
     fn roundtrip(raw: &[u8]) -> Vec<u8> {
         let enc = encode(raw);
         let mut r = Reader::new(&enc);
-        let back = read_stream(&mut r).unwrap();
+        let back = read_stream(&mut r, &mut Vec::new()).unwrap();
         assert_eq!(r.remaining(), 0);
         assert_eq!(back, raw);
         enc
@@ -360,6 +371,6 @@ mod tests {
         let mut enc = encode(&raw);
         enc[varint_len(raw.len() as u64)] = 9;
         let mut r = Reader::new(&enc);
-        assert!(matches!(read_stream(&mut r), Err(Error::BadBlock)));
+        assert!(matches!(read_stream(&mut r, &mut Vec::new()), Err(Error::BadBlock)));
     }
 }

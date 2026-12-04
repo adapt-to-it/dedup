@@ -402,8 +402,9 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
     assert_eq!(w.sink.pos, data.len(), "entropy::pack: byte residui");
     let mut out = Vec::new();
     put_varint(&mut out, w.sink.streams.len() as u64);
+    let mut lz = crate::lz::LzEncoder::new();
     for s in &w.sink.streams {
-        put_stream(&mut out, s);
+        put_stream(&mut out, s, &mut lz);
     }
     out
 }
@@ -413,8 +414,9 @@ pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>
     let mut r = Reader::new(packed);
     let count = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     let mut streams = Vec::new();
+    let mut hist = Vec::new();
     for _ in 0..count {
-        streams.push(read_stream(&mut r)?.into_iter());
+        streams.push(read_stream(&mut r, &mut hist)?.into_iter());
     }
     if r.remaining() != 0 {
         return Err(Error::BadBlock);
@@ -689,7 +691,7 @@ mod tests {
         d.push(0x00);
         let mut packed = Vec::new();
         put_varint(&mut packed, 1);
-        put_stream(&mut packed, &d);
+        put_stream(&mut packed, &d, &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
 
@@ -697,7 +699,7 @@ mod tests {
     fn shape_index_out_of_range_is_rejected() {
         let mut packed = Vec::new();
         put_varint(&mut packed, 1);
-        put_stream(&mut packed, &[0x90]);
+        put_stream(&mut packed, &[0x90], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadIndex)));
     }
 
@@ -705,8 +707,8 @@ mod tests {
     fn stream_count_mismatch_is_rejected() {
         let mut packed = Vec::new();
         put_varint(&mut packed, 2);
-        put_stream(&mut packed, &[0x01]);
-        put_stream(&mut packed, &[]);
+        put_stream(&mut packed, &[0x01], &mut crate::lz::LzEncoder::new());
+        put_stream(&mut packed, &[], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
 
@@ -714,7 +716,7 @@ mod tests {
     fn unconsumed_stream_is_rejected() {
         let mut packed = Vec::new();
         put_varint(&mut packed, 1);
-        put_stream(&mut packed, &[0x01, 0x02]);
+        put_stream(&mut packed, &[0x01, 0x02], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
 
@@ -722,7 +724,7 @@ mod tests {
     fn reserved_marker_is_rejected() {
         let mut packed = Vec::new();
         put_varint(&mut packed, 1);
-        put_stream(&mut packed, &[0xD2]);
+        put_stream(&mut packed, &[0xD2], &mut crate::lz::LzEncoder::new());
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadTag(0xD2))));
     }
 
