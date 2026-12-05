@@ -170,15 +170,15 @@ impl LzEncoder {
         let base = row * ROW_LEN;
         let head = self.next[row] as usize;
         let mut tried = 0;
-        // dalla casella più recente alla più vecchia
-        for k in 1..=ROW_LEN {
-            let slot = base + (head + ROW_LEN - k) % ROW_LEN;
+        // i 16 tag della riga confrontati in un colpo solo; poi dalla casella più recente alla più vecchia
+        let mut hits = tag_mask(&self.tags[base..base + ROW_LEN], tag).reverse_bits().rotate_right(((ROW_LEN - head) % ROW_LEN) as u32);
+        while hits != 0 {
+            let i = hits.trailing_zeros() as usize;
+            hits &= hits - 1;
+            let slot = base + (head + ROW_LEN - 1 - i) % ROW_LEN;
             let cur = self.rows[slot];
             if cur == 0 {
                 break;
-            }
-            if self.tags[slot] != tag {
-                continue;
             }
             let c = (cur - 1) as usize;
             if c >= pos {
@@ -425,6 +425,22 @@ fn hash(buf: &[u8], p: usize, row_bits: u32) -> (usize, u8) {
 }
 
 /// Lunghezza del match tra `c` e `pos`, senza superare `end`. Confronta 8 byte alla volta.
+/// Bit `j` acceso se `tags[j] == tag`: 16 byte confrontati insieme (SWAR su u128, esatto).
+#[inline]
+fn tag_mask(tags: &[u8], tag: u8) -> u16 {
+    const LO7: u128 = u128::from_ne_bytes([0x7F; 16]);
+    let x = u128::from_le_bytes(tags.try_into().unwrap()) ^ (tag as u128 * u128::from_ne_bytes([1; 16]));
+    // byte nullo in x ⇔ bit alto spento qui
+    let nz = ((x & LO7) + LO7) | x;
+    let z = !nz & !LO7;
+    // un bit per byte: la moltiplicazione raccoglie gli 8 bit di ogni metà in un byte
+    const GATHER: u64 = 0x0102_0408_1020_4080;
+    let z = z >> 7;
+    let lo = (z as u64).wrapping_mul(GATHER) >> 56;
+    let hi = ((z >> 64) as u64).wrapping_mul(GATHER) >> 56;
+    (lo | hi << 8) as u16
+}
+
 /// I 4 byte in `c` e in `pos` coincidono (chi chiama garantisce `pos + 4 ≤ len`).
 #[inline]
 fn same4(buf: &[u8], c: usize, pos: usize) -> bool {
@@ -480,6 +496,21 @@ mod tests {
         let bodies = encode_all(streams);
         assert_eq!(decode_all(streams, &bodies), streams.concat());
         bodies
+    }
+
+    #[test]
+    fn tag_mask_matches_scalar() {
+        let mut x = 0x9E37_79B9u32;
+        for _ in 0..20_000 {
+            let mut tags = [0u8; ROW_LEN];
+            for t in tags.iter_mut() {
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                *t = (x % 4) as u8 * 0x55;
+            }
+            let tag = (x >> 8) as u8 % 4 * 0x55;
+            let want = tags.iter().enumerate().fold(0u16, |m, (j, &t)| m | ((t == tag) as u16) << j);
+            assert_eq!(tag_mask(&tags, tag), want);
+        }
     }
 
     #[test]
