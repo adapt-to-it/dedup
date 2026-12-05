@@ -5,6 +5,7 @@
 set -e
 cd "$(dirname "$0")/.."
 rm -rf dist && mkdir -p dist
+for d in python node wasm; do cp LICENSE.md COMMERCIAL.md bindings/$d/; done
 case "$(uname -s)-$(uname -m)" in
   Darwin-arm64) export RUSTFLAGS="-C target-cpu=apple-m1" ;;
 esac

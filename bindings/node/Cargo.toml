@@ -2,6 +2,9 @@
 name = "dedup-node"
 version = "0.1.0"
 edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/adapt-to-it/dedup"
+publish = false
 
 [lib]
 crate-type = ["cdylib"]

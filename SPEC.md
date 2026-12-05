@@ -1,4 +1,4 @@
-# deDUP — specifica del formato v0 (bozza)
+# deDUP — specifica del formato v1
 
 > Nome: **deDUP**. Estensione proposta: `.ddup`. Magic: `DDUP`.
 > Stato: **bozza**. Le sezioni marcate *[DECISO]* sono fissate; quelle marcate *[PROVVISORIO]* sono proposte da validare con il prototipo e i benchmark.
@@ -86,7 +86,7 @@ Bit dei flag:
 | 6 | la legenda globale è nella forma impacchettata (§5.7) |
 | 7 | riservato, deve essere `0` |
 
-Un decoder v0 che trova un bit riservato a `1` deve rifiutare il messaggio. I bit 0–2 sono informativi: il decoder accetta i tag corrispondenti anche se il bit è a `0`. Lunghezza legenda `0` = tutte le sezioni vuote, nessun byte di legenda.
+Un decoder v1 che trova un bit riservato a `1` deve rifiutare il messaggio. I bit 0–2 sono informativi: il decoder accetta i tag corrispondenti anche se il bit è a `0`. Lunghezza legenda `0` = tutte le sezioni vuote, nessun byte di legenda.
 
 ---
 

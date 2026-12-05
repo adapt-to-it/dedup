@@ -4,11 +4,12 @@
   "description": "deDUP: formato binario compatto per il trasferimento di dati strutturati (addon nativo per Node)",
   "main": "index.js",
   "types": "index.d.ts",
-  "files": ["index.js", "index.d.ts", "dedup.*.node", "README.md"],
+  "files": ["index.js", "index.d.ts", "dedup.*.node", "README.md", "LICENSE.md", "COMMERCIAL.md"],
   "engines": { "node": ">=18" },
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node test.mjs"
   },
-  "license": "UNLICENSED"
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": { "type": "git", "url": "git+https://github.com/adapt-to-it/dedup.git" }
 }
