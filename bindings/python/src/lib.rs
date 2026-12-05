@@ -140,15 +140,15 @@ fn decimal_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     let sign: u8 = tup.get_item(0)?.extract()?;
     let digits: Vec<u8> = tup.get_item(1)?.extract()?;
     let exp: i64 = tup.get_item(2)?.extract()?;
+    // Accumula con il segno già applicato: i128::MIN non ha un positivo corrispondente.
+    let neg = sign != 0;
     let mut m: i128 = 0;
     for d in digits {
+        let d = i128::from(d);
         m = m
             .checked_mul(10)
-            .and_then(|m| m.checked_add(i128::from(d)))
+            .and_then(|m| if neg { m.checked_sub(d) } else { m.checked_add(d) })
             .ok_or_else(overflow)?;
-    }
-    if sign != 0 {
-        m = -m;
     }
     let (mantissa, scale) = if exp <= 0 {
         let scale = exp

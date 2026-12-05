@@ -129,10 +129,23 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
                     return Err(bad("scale del decimale non valida"));
                 }
                 let mut big = unsafe { JsBigInt::from_raw(env.raw(), mv.raw())? };
-                let (mantissa, lossy) = big.get_i128()?;
-                if lossy {
-                    return Err(bad("mantissa del decimale fuori dall'intervallo i128"));
+                // Conversione a mano da segno + parole: get_i128 di napi 2 segnala
+                // overflow su i128::MIN perché nega dopo aver costruito il valore.
+                let (neg, words) = big.get_words()?;
+                let range = || bad("mantissa del decimale fuori dall'intervallo i128");
+                if words.iter().skip(2).any(|&w| w != 0) {
+                    return Err(range());
                 }
+                let mag = u128::from(words.first().copied().unwrap_or(0))
+                    | (u128::from(words.get(1).copied().unwrap_or(0)) << 64);
+                let mantissa = if neg {
+                    if mag > 1u128 << 127 {
+                        return Err(range());
+                    }
+                    (mag as i128).wrapping_neg()
+                } else {
+                    i128::try_from(mag).map_err(|_| range())?
+                };
                 return Ok(Value::Decimal(Decimal {
                     mantissa,
                     scale: scale as u32,

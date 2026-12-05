@@ -363,8 +363,9 @@ Base garantita: **SSE2** (x86-64) e **NEON** (ARMv8).
 
 ## 12. Conformità
 
-- **Decoder:** suite di file di riferimento `byte → dati attesi`, compresi i messaggi da rifiutare (bit riservati, indici fuori legenda, UTF-8 non valido, CRC errato).
-- **Encoder:** verificato sul round-trip, `dati → byte → dati` identici. I byte prodotti non sono confrontati: l'encoder è libero di ottimizzare.
+- **Vettori:** in `conformance/` (formato e regole in `conformance/README.md`), generati dal core Rust con `cargo run --release --example conformance`. `conformance/all.sh` li esegue su Rust, Python, Node, WebAssembly e C.
+- **Decoder:** suite di file di riferimento `byte → dati attesi`, compresi i messaggi da rifiutare. Oggi i messaggi da rifiutare sono troncamenti e byte alterati; mancano ancora casi mirati per bit riservati, indici fuori legenda, UTF-8 non valido e CRC errato.
+- **Encoder:** verificato sul round-trip, `dati → byte → dati` identici. Per un'altra implementazione i byte prodotti non sono vincolanti: l'encoder è libero di ottimizzare. I binding di riferimento verificano comunque i byte identici dove i valori si rappresentano senza perdita.
 - **Codifica canonica:** rimandata alla v1.
 
 ---
