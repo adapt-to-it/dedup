@@ -78,16 +78,16 @@ impl Walker<'_, UnpackSink> {
         match tag & 0x0F {
             0 => {
                 let delta = self.read_delta(stream)?;
-                let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
+                let prec = self.prec_int.get(stream);
                 let v = prec.wrapping_add(delta);
-                self.prec_int.insert(stream, v);
+                self.prec_int.set(stream, v);
                 Ok(Value::Int(v))
             }
             1 => {
                 let delta = self.read_delta(stream)?;
-                let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
+                let prec = self.prec_date.get(stream);
                 let us = prec.wrapping_add(delta);
-                self.prec_date.insert(stream, us);
+                self.prec_date.set(stream, us);
                 Ok(Value::Date(Date::Timestamp(us)))
             }
             _ => Err(Error::BadTag(tag)),
@@ -111,10 +111,10 @@ impl Walker<'_, UnpackSink> {
 
     /// `32`: scala dal flusso, mantissa come delta nei piani, come `dec_float`.
     fn dec_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
-        let prec = self.prec_dec.get(&stream).copied().unwrap_or(0);
+        let prec = self.prec_dec.get(stream);
         let s = self.sink.get(stream)?;
         let m = prec.wrapping_add(self.read_delta(stream)?);
-        self.prec_dec.insert(stream, m);
+        self.prec_dec.set(stream, m);
         dec_float_value(m, s).map(Value::Float).ok_or(Error::BadTag(tag))
     }
 

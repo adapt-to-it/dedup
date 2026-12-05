@@ -45,9 +45,9 @@ pub struct LzEncoder {
     /// Tutti i byte grezzi ricevuti nel blocco: storia ++ flusso corrente.
     buf: Vec<u8>,
     /// Righe di `ROW_LEN` posizioni (pos + 1, 0 = vuoto), contigue in memoria come in zstd.
-    rows: Vec<u32>,
+    rows: Vec<[u32; ROW_LEN]>,
     /// Tag di 8 bit dell'hash per ogni casella: scarta i candidati senza leggere `buf`.
-    tags: Vec<u8>,
+    tags: Vec<[u8; ROW_LEN]>,
     /// Prossima casella da scrivere in ogni riga (buffer circolare).
     next: Vec<u8>,
     /// Bit dell'indice di riga di questo encoder.
@@ -67,8 +67,8 @@ impl LzEncoder {
         let row_bits = want.clamp(MIN_ROW_BITS, MAX_ROW_BITS);
         LzEncoder {
             buf: Vec::with_capacity(total),
-            rows: vec![0u32; ROW_LEN << row_bits],
-            tags: vec![0u8; ROW_LEN << row_bits],
+            rows: vec![[0u32; ROW_LEN]; 1 << row_bits],
+            tags: vec![[0u8; ROW_LEN]; 1 << row_bits],
             next: vec![0u8; 1 << row_bits],
             row_bits,
         }
@@ -77,6 +77,41 @@ impl LzEncoder {
     /// Corpo del modo 3 per `raw` (senza lunghezza né byte di modo), che può copiare dalla storia,
     /// oppure `None` se non trova match utili. In ogni caso aggiunge `raw` alla storia.
     pub fn put_body(&mut self, raw: &[u8]) -> Option<Vec<u8>> {
+        let (nseq, [lits, lit_lens, match_lens, codes], extra) = self.parse(raw)?;
+        let mut out = Vec::new();
+        put_varint(&mut out, nseq);
+        put_basic(&mut out, &lits);
+        put_basic(&mut out, &lit_lens);
+        put_basic(&mut out, &match_lens);
+        put_basic(&mut out, &codes);
+        put_varint(&mut out, extra.len() as u64);
+        out.extend_from_slice(&extra);
+        Some(out)
+    }
+
+    /// Scrive in `out` il flusso intero in modo 3 (lunghezza, byte di modo, corpo) se occupa meno
+    /// di `limit` byte e restituisce `true`; altrimenti non scrive nulla. In ogni caso `raw` entra nella storia.
+    pub fn put_body_within(&mut self, out: &mut Vec<u8>, raw: &[u8], limit: usize) -> bool {
+        let Some((nseq, subs, extra)) = self.parse(raw) else { return false };
+        let plans = [0, 1, 2, 3].map(|i| crate::huffman::plan_basic(&subs[i]));
+        let size = varint_len(raw.len() as u64) + 1 + varint_len(nseq) + plans.iter().map(|p| p.total).sum::<usize>()
+            + varint_len(extra.len() as u64) + extra.len();
+        if size >= limit {
+            return false;
+        }
+        put_varint(out, raw.len() as u64);
+        out.push(3);
+        put_varint(out, nseq);
+        for i in 0..4 {
+            crate::huffman::write_basic(out, &subs[i], &plans[i]);
+        }
+        put_varint(out, extra.len() as u64);
+        out.extend_from_slice(&extra);
+        true
+    }
+
+    /// Parsing di `raw` in sequenze: (numero di sequenze, i 4 sotto-flussi, bit extra).
+    fn parse(&mut self, raw: &[u8]) -> Option<(u64, [Vec<u8>; 4], Vec<u8>)> {
         let start = self.buf.len();
         self.buf.extend_from_slice(raw);
         let end = self.buf.len();
@@ -97,14 +132,18 @@ impl LzEncoder {
         let mut pos = start;
         let mut lit_start = start;
         let mut misses: usize = 0;
+        let rb = self.row_bits;
         // match già calcolato per `pos` dal passo lazy precedente
         let mut next: Option<(usize, Option<Cand>)> = None;
         while pos < end {
+            let h = (pos + HASH_LEN <= end).then(|| hash(&self.buf, pos, rb));
             let cur = match next.take() {
                 Some((p, c)) if p == pos => c,
-                _ => self.best(pos, end, &rep),
+                _ => self.best(pos, end, &rep, h),
             };
-            self.index(pos);
+            if let Some((row, tag)) = h {
+                self.insert(pos, row, tag);
+            }
             let Some(cur) = cur else {
                 // dati senza ripetizioni: il passo cresce, come in LZ4
                 misses += 1;
@@ -114,15 +153,18 @@ impl LzEncoder {
             misses = 0;
             // lazy di un passo: il letterale in `pos` se in `pos + 1` il match rende almeno 2 punti in più
             if cur.len < NICE {
-                let n = self.best(pos + 1, end, &rep);
+                let h1 = (pos + 1 + HASH_LEN <= end).then(|| hash(&self.buf, pos + 1, rb));
+                let n = self.best(pos + 1, end, &rep, h1);
                 if n.map_or(false, |n| n.score >= cur.score + 2) {
                     next = Some((pos + 1, n));
                     pos += 1;
                     continue;
                 }
             }
-            for p in pos + 1..(pos + cur.len).min(pos + 1 + MAX_INSERT) {
-                self.index(p);
+            let stop = (pos + cur.len).min(pos + 1 + MAX_INSERT).min(end.saturating_sub(HASH_LEN - 1));
+            for p in pos + 1..stop {
+                let (row, tag) = hash(&self.buf, p, rb);
+                self.insert(p, row, tag);
             }
             lits.extend_from_slice(&self.buf[lit_start..pos]);
             put_code(&mut lit_lens, &mut extra, (pos - lit_start) as u64);
@@ -137,21 +179,12 @@ impl LzEncoder {
             return None;
         }
         lits.extend_from_slice(&self.buf[lit_start..end]);
-
-        let mut out = Vec::new();
-        put_varint(&mut out, nseq);
-        put_basic(&mut out, &lits);
-        put_basic(&mut out, &lit_lens);
-        put_basic(&mut out, &match_lens);
-        put_basic(&mut out, &codes);
-        let extra = extra.finish();
-        put_varint(&mut out, extra.len() as u64);
-        out.extend_from_slice(&extra);
-        Some(out)
+        Some((nseq, [lits, lit_lens, match_lens, codes], extra.finish()))
     }
 
     /// Miglior match che inizia in `pos` e finisce entro `end`: prima le distanze ripetute, poi la catena.
-    fn best(&self, pos: usize, end: usize, rep: &[usize; 3]) -> Option<Cand> {
+    #[inline(always)]
+    fn best(&self, pos: usize, end: usize, rep: &[usize; 3], h: Option<(usize, u8)>) -> Option<Cand> {
         if end - pos < MIN_MATCH {
             return None;
         }
@@ -163,20 +196,18 @@ impl LzEncoder {
             let len = match_len(&self.buf, pos - d, pos, end);
             offer(&mut best, len, k as u64);
         }
-        if pos + HASH_LEN > end {
+        let Some((row, tag)) = h else {
             return best;
-        }
-        let (row, tag) = hash(&self.buf, pos, self.row_bits);
-        let base = row * ROW_LEN;
+        };
+        let rowp = &self.rows[row];
         let head = self.next[row] as usize;
         let mut tried = 0;
         // i 16 tag della riga confrontati in un colpo solo; poi dalla casella più recente alla più vecchia
-        let mut hits = tag_mask(&self.tags[base..base + ROW_LEN], tag).reverse_bits().rotate_right(((ROW_LEN - head) % ROW_LEN) as u32);
+        let mut hits = tag_mask(&self.tags[row], tag).reverse_bits().rotate_right(((ROW_LEN - head) % ROW_LEN) as u32);
         while hits != 0 {
             let i = hits.trailing_zeros() as usize;
             hits &= hits - 1;
-            let slot = base + (head + ROW_LEN - 1 - i) % ROW_LEN;
-            let cur = self.rows[slot];
+            let cur = rowp[(head + ROW_LEN - 1 - i) % ROW_LEN];
             if cur == 0 {
                 break;
             }
@@ -213,9 +244,14 @@ impl LzEncoder {
             return;
         }
         let (row, tag) = hash(&self.buf, p, self.row_bits);
-        let k = self.next[row] as usize;
-        self.rows[row * ROW_LEN + k] = p as u32 + 1;
-        self.tags[row * ROW_LEN + k] = tag;
+        self.insert(p, row, tag);
+    }
+
+    #[inline(always)]
+    fn insert(&mut self, p: usize, row: usize, tag: u8) {
+        let k = self.next[row] as usize % ROW_LEN;
+        self.rows[row][k] = p as u32 + 1;
+        self.tags[row][k] = tag;
         self.next[row] = ((k + 1) % ROW_LEN) as u8;
     }
 }
@@ -416,6 +452,7 @@ fn offer(best: &mut Option<Cand>, len: usize, code: u64) {
 }
 
 /// Hash di `HASH_LEN` byte a partire da `p`: indice di riga (`row_bits` bit alti) e tag (8 bit seguenti).
+#[inline(always)]
 fn hash(buf: &[u8], p: usize, row_bits: u32) -> (usize, u8) {
     // HASH_LEN byte letti come u64 (gli altri azzerati), moltiplicazione e bit alti
     let mut b = [0u8; 8];
@@ -427,9 +464,9 @@ fn hash(buf: &[u8], p: usize, row_bits: u32) -> (usize, u8) {
 /// Lunghezza del match tra `c` e `pos`, senza superare `end`. Confronta 8 byte alla volta.
 /// Bit `j` acceso se `tags[j] == tag`: 16 byte confrontati insieme (SWAR su u128, esatto).
 #[inline]
-fn tag_mask(tags: &[u8], tag: u8) -> u16 {
+fn tag_mask(tags: &[u8; ROW_LEN], tag: u8) -> u16 {
     const LO7: u128 = u128::from_ne_bytes([0x7F; 16]);
-    let x = u128::from_le_bytes(tags.try_into().unwrap()) ^ (tag as u128 * u128::from_ne_bytes([1; 16]));
+    let x = u128::from_le_bytes(*tags) ^ (tag as u128 * u128::from_ne_bytes([1; 16]));
     // byte nullo in x ⇔ bit alto spento qui
     let nz = ((x & LO7) + LO7) | x;
     let z = !nz & !LO7;
@@ -447,6 +484,7 @@ fn same4(buf: &[u8], c: usize, pos: usize) -> bool {
     buf[c..c + 4] == buf[pos..pos + 4]
 }
 
+#[inline(always)]
 fn match_len(buf: &[u8], c: usize, pos: usize, end: usize) -> usize {
     let max = end - pos;
     let mut n = 0;

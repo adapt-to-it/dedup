@@ -3,7 +3,6 @@
 use crate::huffman::{put_stream, read_stream};
 use crate::value::{Error, PARAM_EXT};
 use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
-use ahash::AHashMap;
 
 mod build;
 pub(crate) use build::unpack_values;
@@ -130,22 +129,41 @@ fn unzigzag(z: u64) -> i64 {
     ((z >> 1) as i64) ^ -((z & 1) as i64)
 }
 
+/// Ultimo valore di ogni flusso, indicizzato per id di flusso (denso); assente = `0`.
+#[derive(Default)]
+struct Prec(Vec<i64>);
+
+impl Prec {
+    #[inline]
+    fn get(&self, s: usize) -> i64 {
+        self.0.get(s).copied().unwrap_or(0)
+    }
+
+    #[inline]
+    fn set(&mut self, s: usize, v: i64) {
+        if s >= self.0.len() {
+            self.0.resize(s + 1, 0);
+        }
+        self.0[s] = v;
+    }
+}
+
 /// Percorre la grammatica di §6 per `roots` valori radice, assegnando le colonne di §7.1.
 /// È l'unica logica di pack e unpack: ogni byte passa da `Sink`.
 struct Walker<'a, S> {
     sink: S,
     shape_lens: &'a [usize],
-    /// colonna di ogni coppia (forma, campo)
-    ids: AHashMap<(usize, usize), usize>,
+    /// colonna di ogni coppia (forma, campo): `cols[s][i]`, `u32::MAX` = non ancora assegnata
+    cols: Vec<Vec<u32>>,
     /// flusso piano di ogni coppia (flusso, posizione del byte)
     /// indicizzato per flusso; `u32::MAX` = piano non ancora assegnato. k < 10 (zvarint) o < 8 (float)
     planes: Vec<[u32; 10]>,
     /// ultimo int di ogni flusso (§7.1), `0` all'inizio del blocco
-    prec_int: AHashMap<usize, i64>,
+    prec_int: Prec,
     /// ultima data UTC di ogni flusso (§7.1), `0` all'inizio del blocco
-    prec_date: AHashMap<usize, i64>,
+    prec_date: Prec,
     /// ultima mantissa di float decimale di ogni flusso (§7.1), `0` all'inizio del blocco
-    prec_dec: AHashMap<usize, i64>,
+    prec_dec: Prec,
     /// primo id libero: il flusso 0 esiste sempre
     next: usize,
 }
@@ -155,11 +173,11 @@ impl<'a, S: Sink> Walker<'a, S> {
         Walker {
             sink,
             shape_lens,
-            ids: AHashMap::new(),
+            cols: Vec::new(),
             planes: Vec::new(),
-            prec_int: AHashMap::new(),
-            prec_date: AHashMap::new(),
-            prec_dec: AHashMap::new(),
+            prec_int: Prec::default(),
+            prec_date: Prec::default(),
+            prec_dec: Prec::default(),
             next: 1,
         }
     }
@@ -173,11 +191,19 @@ impl<'a, S: Sink> Walker<'a, S> {
 
     /// Colonna del campo `i` della forma `s`: assegnata alla prima comparsa nella percorsa.
     fn column(&mut self, s: usize, i: usize) -> usize {
-        if let Some(&id) = self.ids.get(&(s, i)) {
-            return id;
+        if s >= self.cols.len() {
+            self.cols.resize_with(s + 1, Vec::new);
+        }
+        let row = &mut self.cols[s];
+        if row.is_empty() {
+            row.resize(self.shape_lens[s], u32::MAX);
+        }
+        let e = row[i];
+        if e != u32::MAX {
+            return e as usize;
         }
         let id = self.next;
-        self.ids.insert((s, i), id);
+        row[i] = id as u32;
         self.next += 1;
         id
     }
@@ -279,16 +305,16 @@ impl<'a, S: Sink> Walker<'a, S> {
 
     /// Compressione: int come delta rispetto all'ultimo int del flusso.
     fn int_delta(&mut self, stream: usize, v: i64) {
-        let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
-        self.prec_int.insert(stream, v);
+        let prec = self.prec_int.get(stream);
+        self.prec_int.set(stream, v);
         self.put_delta(stream, MARK_INT, v.wrapping_sub(prec));
     }
 
     /// Compressione: data istante UTC (`B0`) come delta in microsecondi.
     fn date_utc(&mut self, stream: usize) -> Result<(), Error> {
         let us = unzigzag(self.varint(stream, false)?);
-        let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
-        self.prec_date.insert(stream, us);
+        let prec = self.prec_date.get(stream);
+        self.prec_date.set(stream, us);
         self.put_delta(stream, MARK_DATE, us.wrapping_sub(prec));
         Ok(())
     }
@@ -298,9 +324,9 @@ impl<'a, S: Sink> Walker<'a, S> {
         match tag & 0x0F {
             0 => {
                 let delta = self.read_delta(stream)?;
-                let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
+                let prec = self.prec_int.get(stream);
                 let v = prec.wrapping_add(delta);
-                self.prec_int.insert(stream, v);
+                self.prec_int.set(stream, v);
                 if v >= 0 {
                     self.emit_tag(stream, 1, v as u64);
                 } else {
@@ -309,9 +335,9 @@ impl<'a, S: Sink> Walker<'a, S> {
             }
             1 => {
                 let delta = self.read_delta(stream)?;
-                let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
+                let prec = self.prec_date.get(stream);
                 let us = prec.wrapping_add(delta);
-                self.prec_date.insert(stream, us);
+                self.prec_date.set(stream, us);
                 self.sink.put(stream, 0xB0);
                 let mut buf = Vec::new();
                 put_zvarint(&mut buf, us);
@@ -325,22 +351,21 @@ impl<'a, S: Sink> Walker<'a, S> {
     /// Float decimale (`32`): tag e scala nel flusso, mantissa come delta nei piani.
     fn dec_float(&mut self, stream: usize, tag: u8) -> Result<(), Error> {
         self.sink.put(stream, tag);
-        let prec = self.prec_dec.get(&stream).copied().unwrap_or(0);
+        let prec = self.prec_dec.get(stream);
         if S::PACKING {
             let m = unzigzag(self.varint(stream, false)?);
             let s = self.sink.get(stream)?;
             self.sink.put(stream, s);
-            self.prec_dec.insert(stream, m);
-            let mut buf = Vec::new();
-            put_zvarint(&mut buf, m.wrapping_sub(prec));
-            for (k, &b) in buf.iter().enumerate() {
+            self.prec_dec.set(stream, m);
+            let (buf, nb) = zvarint_stack(m.wrapping_sub(prec));
+            for (k, &b) in buf[..nb].iter().enumerate() {
                 let p = self.plane(stream, k);
                 self.sink.put(p, b);
             }
         } else {
             let s = self.sink.get(stream)?;
             let m = prec.wrapping_add(self.read_delta(stream)?);
-            self.prec_dec.insert(stream, m);
+            self.prec_dec.set(stream, m);
             let mut buf = Vec::new();
             put_zvarint(&mut buf, m);
             buf.push(s);

@@ -1,8 +1,6 @@
 //! Huffman canonico per un flusso di byte (SPEC §7.1, modi 0/1/2).
 use crate::value::Error;
 use crate::wire::{put_varint, varint_len, Reader};
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
 
 /// Lunghezza massima di un codice, in bit.
 pub const MAX_CODE_LEN: u8 = 12;
@@ -13,104 +11,156 @@ pub const MAX_STREAM_LEN: usize = 1 << 28;
 /// Scrive un flusso scegliendo il più corto fra i modi 0–3.
 /// `lz` è il match finder del blocco: riceve ogni flusso, che diventa storia per i successivi.
 pub fn put_stream(out: &mut Vec<u8>, raw: &[u8], lz: &mut crate::lz::LzEncoder) {
-    let blen = basic_len(raw);
-    if let Some(body) = lz.put_body(raw) {
-        let lz_len = varint_len(raw.len() as u64) + 1 + body.len();
-        if lz_len < blen {
-            put_varint(out, raw.len() as u64);
-            out.push(3);
-            out.extend_from_slice(&body);
-            return;
-        }
+    let plan = plan_basic(raw);
+    // il corpo LZ si scrive solo se batte i modi 0–2
+    if lz.put_body_within(out, raw, plan.total) {
+        return;
     }
-    put_basic(out, raw);
+    write_basic(out, raw, &plan);
 }
 
-/// Byte esatti che `put_basic` scriverebbe per `raw`, calcolati dalle sole frequenze.
-fn basic_len(raw: &[u8]) -> usize {
+/// Istogramma a quattro tabelle u32 (i flussi stanno sotto 2^28 byte).
+fn histogram(raw: &[u8]) -> [u64; 256] {
+    let mut t = [[0u32; 256]; 4];
+    let mut ch = raw.chunks_exact(16);
+    for c in &mut ch {
+        let a = u64::from_le_bytes(c[0..8].try_into().unwrap());
+        let b = u64::from_le_bytes(c[8..16].try_into().unwrap());
+        for i in 0..2 {
+            let x = a >> (32 * i);
+            t[0][(x & 0xFF) as usize] += 1;
+            t[1][((x >> 8) & 0xFF) as usize] += 1;
+            t[2][((x >> 16) & 0xFF) as usize] += 1;
+            t[3][((x >> 24) & 0xFF) as usize] += 1;
+            let y = b >> (32 * i);
+            t[0][(y & 0xFF) as usize] += 1;
+            t[1][((y >> 8) & 0xFF) as usize] += 1;
+            t[2][((y >> 16) & 0xFF) as usize] += 1;
+            t[3][((y >> 24) & 0xFF) as usize] += 1;
+        }
+    }
+    for &b in ch.remainder() {
+        t[0][b as usize] += 1;
+    }
+    let mut f = [0u64; 256];
+    for s in 0..256 {
+        f[s] = t[0][s] as u64 + t[1][s] as u64 + t[2][s] as u64 + t[3][s] as u64;
+    }
+    f
+}
+
+/// Modo scelto per un flusso e byte esatti che `put_basic` scriverebbe.
+pub(crate) struct Plan {
+    /// byte totali che put_basic scrive
+    pub(crate) total: usize,
+    /// 0 vuoto/raw, 1 huffman, 2 costante
+    mode: u8,
+    lens: [u8; 256],
+    nsym: usize,
+    nb: usize,
+}
+
+pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     let v = varint_len(raw.len() as u64);
+    let mut p = Plan { total: v + 1, mode: 0, lens: [0; 256], nsym: 0, nb: 0 };
     if raw.is_empty() {
-        return v + 1;
+        return p;
     }
-    let mut freq = [0u64; 256];
-    for &b in raw {
-        freq[b as usize] += 1;
-    }
+    let freq = histogram(raw);
     let nsym = freq.iter().filter(|&&f| f > 0).count();
     if nsym == 1 {
-        return v + 2;
+        p.total = v + 2;
+        p.mode = 2;
+        return p;
     }
     let lens = code_lengths(&freq);
     let nbits: u64 = (0..256).map(|s| freq[s] * lens[s] as u64).sum();
     let nb = nbits.div_ceil(8) as usize;
     let body = varint_len(nsym as u64) + 2 * nsym + varint_len(nb as u64) + nb;
-    v + 1 + body.min(raw.len())
+    if body < raw.len() {
+        p.mode = 1;
+        p.total = v + 1 + body;
+        p.lens = lens;
+        p.nsym = nsym;
+        p.nb = nb;
+    } else {
+        p.total = v + 1 + raw.len();
+    }
+    p
 }
 
 /// Scrive un flusso con i soli modi 0–2 (anche i sotto-flussi del modo LZ).
 pub fn put_basic(out: &mut Vec<u8>, raw: &[u8]) {
-    put_varint(out, raw.len() as u64);
-    if raw.is_empty() {
-        out.push(0);
-        return;
-    }
-    let mut freq = [0u64; 256];
-    for &b in raw {
-        freq[b as usize] += 1;
-    }
-    if freq.iter().filter(|&&f| f > 0).count() == 1 {
-        out.push(2);
-        out.push(raw[0]);
-        return;
-    }
+    let plan = plan_basic(raw);
+    write_basic(out, raw, &plan);
+}
 
-    let lens = code_lengths(&freq);
-    // coppie (lunghezza, simbolo) in ordine canonico
-    let mut syms: Vec<(u8, u8)> = (0..256)
-        .filter(|&s| lens[s] > 0)
-        .map(|s| (lens[s], s as u8))
-        .collect();
+pub(crate) fn write_basic(out: &mut Vec<u8>, raw: &[u8], p: &Plan) {
+    out.reserve(p.total + 8);
+    put_varint(out, raw.len() as u64);
+    match p.mode {
+        2 => {
+            out.push(2);
+            out.push(raw[0]);
+            return;
+        }
+        0 => {
+            out.push(0);
+            out.extend_from_slice(raw);
+            return;
+        }
+        _ => {}
+    }
+    let lens = &p.lens;
+    let mut syms: Vec<(u8, u8)> = (0..256).filter(|&s| lens[s] > 0).map(|s| (lens[s], s as u8)).collect();
     syms.sort_unstable();
     let codes = canonical_codes(&syms);
-    let mut code_of = [0u32; 256];
-    for (&(_, sym), &c) in syms.iter().zip(&codes) {
-        code_of[sym as usize] = c;
+    // codice << 4 | lunghezza in una sola parola
+    let mut tab = [0u32; 256];
+    for (&(len, sym), &c) in syms.iter().zip(&codes) {
+        tab[sym as usize] = c << 4 | len as u32;
     }
+    out.push(1);
+    put_varint(out, p.nsym as u64);
+    for &(len, sym) in &syms {
+        out.push(sym);
+        out.push(len);
+    }
+    put_varint(out, p.nb as u64);
 
-    // bit dal più significativo, buffer a 64 bit, emissione per byte completi
-    let mut bits: Vec<u8> = Vec::new();
+    let base = out.len();
+    out.resize(base + p.nb + 8, 0);
+    let dst = &mut out[base..];
+    let mut pos = 0usize;
     let mut acc: u64 = 0;
     let mut nbits: u32 = 0;
-    for &b in raw {
-        let s = b as usize;
-        acc = (acc << lens[s]) | code_of[s] as u64;
-        nbits += lens[s] as u32;
-        while nbits >= 8 {
-            nbits -= 8;
-            bits.push((acc >> nbits) as u8);
+    let mut ch = raw.chunks_exact(4);
+    for c in &mut ch {
+        for &b in c {
+            let e = tab[b as usize];
+            let l = e & 15;
+            acc = (acc << l) | (e >> 4) as u64;
+            nbits += l;
         }
+        // nbits <= 7 + 48
+        let w = acc << (64 - nbits);
+        dst[pos..pos + 8].copy_from_slice(&w.to_be_bytes());
+        pos += (nbits >> 3) as usize;
+        nbits &= 7;
+    }
+    for &b in ch.remainder() {
+        let e = tab[b as usize];
+        let l = e & 15;
+        acc = (acc << l) | (e >> 4) as u64;
+        nbits += l;
     }
     if nbits > 0 {
-        bits.push((acc << (8 - nbits)) as u8);
+        let w = acc << (64 - nbits);
+        dst[pos..pos + 8].copy_from_slice(&w.to_be_bytes());
+        pos += nbits.div_ceil(8) as usize;
     }
-
-    let mode1_body = varint_len(syms.len() as u64)
-        + 2 * syms.len()
-        + varint_len(bits.len() as u64)
-        + bits.len();
-    if mode1_body < raw.len() {
-        out.push(1);
-        put_varint(out, syms.len() as u64);
-        for &(len, sym) in &syms {
-            out.push(sym);
-            out.push(len);
-        }
-        put_varint(out, bits.len() as u64);
-        out.extend_from_slice(&bits);
-    } else {
-        out.push(0);
-        out.extend_from_slice(raw);
-    }
+    debug_assert_eq!(pos, p.nb);
+    out.truncate(base + pos);
 }
 
 /// Legge un flusso in uno qualsiasi dei modi 0–3 e lo aggiunge a `hist`, la storia del blocco.
@@ -181,34 +231,44 @@ fn code_lengths(raw_freq: &[u64; 256]) -> [u8; 256] {
 }
 
 /// Lunghezze di Huffman non limitate (almeno due simboli con frequenza > 0).
+/// Due code ordinate per (peso, id): stessa sequenza di estrazioni dell'heap, quindi stesso albero.
 fn huffman_lengths(freq: &[u64; 256]) -> [u8; 256] {
-    // i nodi 0..256 sono le foglie (indice = simbolo), poi i nodi interni
-    let mut parent: Vec<usize> = vec![usize::MAX; 256];
-    let mut heap = BinaryHeap::new();
-    for (s, &f) in freq.iter().enumerate() {
-        if f > 0 {
-            heap.push(Reverse((f, s)));
-        }
-    }
-    while heap.len() > 1 {
-        let Reverse((wa, a)) = heap.pop().unwrap();
-        let Reverse((wb, b)) = heap.pop().unwrap();
-        let id = parent.len();
-        parent.push(usize::MAX);
-        parent[a] = id;
-        parent[b] = id;
-        heap.push(Reverse((wa + wb, id)));
-    }
-    let mut lens = [0u8; 256];
+    let mut leaves: [(u64, u16); 256] = [(0, 0); 256];
+    let mut n = 0;
     for s in 0..256 {
         if freq[s] > 0 {
-            let mut d = 0u8;
-            let mut n = s;
-            while parent[n] != usize::MAX {
-                n = parent[n];
-                d += 1;
-            }
-            lens[s] = d;
+            leaves[n] = (freq[s], s as u16);
+            n += 1;
+        }
+    }
+    let leaves = &mut leaves[..n];
+    leaves.sort_unstable();
+    // nodi interni: peso e figli (id < 256 foglia, altrimenti 256 + indice interno)
+    let mut iw = [0u64; 256];
+    let mut kids = [(0u16, 0u16); 256];
+    let (mut li, mut ii, mut ni) = (0usize, 0usize, 0usize);
+    let pop = |li: &mut usize, ii: &mut usize, iw: &[u64; 256], ni: usize| -> (u64, u16) {
+        if *li < n && (*ii >= ni || (leaves[*li].0, leaves[*li].1) < (iw[*ii], 256 + *ii as u16)) {
+            *li += 1;
+            leaves[*li - 1]
+        } else {
+            *ii += 1;
+            (iw[*ii - 1], 255 + *ii as u16)
+        }
+    };
+    for _ in 0..n - 1 {
+        let (wa, a) = pop(&mut li, &mut ii, &iw, ni);
+        let (wb, b) = pop(&mut li, &mut ii, &iw, ni);
+        iw[ni] = wa + wb;
+        kids[ni] = (a, b);
+        ni += 1;
+    }
+    let mut depth = [0u8; 256];
+    let mut lens = [0u8; 256];
+    for k in (0..ni).rev() {
+        let d = depth[k] + 1;
+        for c in [kids[k].0, kids[k].1] {
+            if c >= 256 { depth[c as usize - 256] = d; } else { lens[c as usize] = d; }
         }
     }
     lens
@@ -320,7 +380,7 @@ mod tests {
         for raw in &cases {
             let mut out = Vec::new();
             put_basic(&mut out, raw);
-            assert_eq!(basic_len(raw), out.len(), "len {}", raw.len());
+            assert_eq!(plan_basic(raw).total, out.len(), "len {}", raw.len());
         }
     }
     use super::*;
@@ -342,6 +402,68 @@ mod tests {
         enc
     }
 
+
+    use std::cmp::Reverse; use std::collections::BinaryHeap;
+/// Lunghezze di Huffman non limitate (almeno due simboli con frequenza > 0).
+fn huffman_lengths_ref(freq: &[u64; 256]) -> [u8; 256] {
+    // i nodi 0..256 sono le foglie (indice = simbolo), poi i nodi interni
+    let mut parent: Vec<usize> = vec![usize::MAX; 256];
+    let mut heap = BinaryHeap::new();
+    for (s, &f) in freq.iter().enumerate() {
+        if f > 0 {
+            heap.push(Reverse((f, s)));
+        }
+    }
+    while heap.len() > 1 {
+        let Reverse((wa, a)) = heap.pop().unwrap();
+        let Reverse((wb, b)) = heap.pop().unwrap();
+        let id = parent.len();
+        parent.push(usize::MAX);
+        parent[a] = id;
+        parent[b] = id;
+        heap.push(Reverse((wa + wb, id)));
+    }
+    let mut lens = [0u8; 256];
+    for s in 0..256 {
+        if freq[s] > 0 {
+            let mut d = 0u8;
+            let mut n = s;
+            while parent[n] != usize::MAX {
+                n = parent[n];
+                d += 1;
+            }
+            lens[s] = d;
+        }
+    }
+    lens
+}
+
+
+    #[test]
+    fn histogram_matches_naive() {
+        let mut st = 0xdead_beef_1234_5678u64;
+        for n in [0usize, 1, 7, 15, 16, 17, 31, 33, 100, 1000, 4099] {
+            for spread in [1u64, 3, 256] {
+                let raw: Vec<u8> = (0..n).map(|_| (xorshift(&mut st) % spread) as u8).collect();
+                let mut f = [0u64; 256];
+                for &b in &raw { f[b as usize] += 1; }
+                assert_eq!(histogram(&raw), f);
+            }
+        }
+    }
+
+    #[test]
+    fn two_queue_equals_heap() {
+        let mut st = 0x1234_5678_9abc_def1u64;
+        for it in 0..200000 {
+            let mut f = [0u64; 256];
+            let nsym = 2 + (xorshift(&mut st) % 255) as usize;
+            let maxf = [2u64, 3, 5, 17, 1000, 1 << 40][it % 6];
+            for _ in 0..nsym { let s = (xorshift(&mut st) % 256) as usize; f[s] = 1 + xorshift(&mut st) % maxf; }
+            if f.iter().filter(|&&x| x > 0).count() < 2 { continue; }
+            assert_eq!(huffman_lengths(&f), huffman_lengths_ref(&f));
+        }
+    }
     fn xorshift(state: &mut u64) -> u64 {
         *state ^= *state << 13;
         *state ^= *state >> 7;
