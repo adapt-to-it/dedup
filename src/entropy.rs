@@ -28,8 +28,28 @@ struct PackSink<'a> {
     data: &'a [u8],
     pos: usize,
     streams: Vec<Vec<u8>>,
-    /// flusso logico → fisico; vuota = identità
-    map: Vec<usize>,
+    /// ordine delle scritture nei flussi ancora sotto `MERGE_BELOW`: (flusso, byte), corse consecutive
+    /// fuse. Basta a ricomporre il flusso comune senza ripercorrere i dati; al più `MERGE_BELOW`
+    /// byte registrati per flusso.
+    log: Vec<(u32, u32)>,
+}
+
+impl PackSink<'_> {
+    /// Flusso `stream` pronto a ricevere `n` byte, con la scrittura registrata se è ancora piccolo.
+    #[inline]
+    fn target(&mut self, stream: usize, n: usize) -> &mut Vec<u8> {
+        // gli id di flusso crescono di uno alla volta
+        while self.streams.len() <= stream {
+            self.streams.push(Vec::new());
+        }
+        if self.streams[stream].len() < MERGE_BELOW {
+            match self.log.last_mut() {
+                Some((s, len)) if *s as usize == stream => *len += n as u32,
+                _ => self.log.push((stream as u32, n as u32)),
+            }
+        }
+        &mut self.streams[stream]
+    }
 }
 
 impl Sink for PackSink<'_> {
@@ -43,20 +63,11 @@ impl Sink for PackSink<'_> {
     }
 
     fn put(&mut self, stream: usize, b: u8) {
-        let stream = if self.map.is_empty() { stream } else { self.map[stream] };
-        // gli id di flusso crescono di uno alla volta
-        while self.streams.len() <= stream {
-            self.streams.push(Vec::new());
-        }
-        self.streams[stream].push(b);
+        self.target(stream, 1).push(b);
     }
     fn copy(&mut self, stream: usize, n: usize) -> Result<(), Error> {
-        let stream = if self.map.is_empty() { stream } else { self.map[stream] };
-        while self.streams.len() <= stream {
-            self.streams.push(Vec::new());
-        }
         let src = self.data.get(self.pos..self.pos + n).expect("dati troncati");
-        self.streams[stream].extend_from_slice(src);
+        self.target(stream, n).extend_from_slice(src);
         self.pos += n;
         Ok(())
     }
@@ -444,43 +455,49 @@ impl<'a, S: Sink> Walker<'a, S> {
 const MERGE_BELOW: usize = 8192;
 
 /// Percorre i dati e li distribuisce nei flussi; `map` vuota = flussi logici.
-fn route(data: &[u8], roots: u64, shape_lens: &[usize], map: Vec<usize>) -> (Vec<Vec<u8>>, usize) {
-    let sink = PackSink { data, pos: 0, streams: vec![Vec::new()], map };
+/// Restituisce i flussi logici, il loro numero e il registro delle scritture (vedi `PackSink::log`).
+fn route(data: &[u8], roots: u64, shape_lens: &[usize]) -> (Vec<Vec<u8>>, usize, Vec<(u32, u32)>) {
+    let sink = PackSink { data, pos: 0, streams: vec![Vec::new()], log: Vec::new() };
     let mut w = Walker::new(sink, shape_lens);
     w.roots(roots).expect("entropy::pack: dati malformati");
     assert_eq!(w.sink.pos, data.len(), "entropy::pack: byte residui");
-    (w.sink.streams, w.next)
+    (w.sink.streams, w.next, w.sink.log)
 }
 
 /// Impacchetta i dati di un blocco (§6) contenente `roots` valori radice.
 /// `shape_lens[s]` = numero di campi della forma `s` nello spazio di indici combinato (globale + Δ).
 pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
-    let (logical, count) = route(data, roots, shape_lens, Vec::new());
-    let merged: Vec<bool> = (0..count).map(|i| logical.get(i).map_or(0, |s| s.len()) < MERGE_BELOW).collect();
+    let (mut logical, count, log) = route(data, roots, shape_lens);
+    logical.resize(count, Vec::new());
+    let merged: Vec<bool> = logical.iter().map(|s| s.len() < MERGE_BELOW).collect();
     let k = merged.iter().filter(|&&m| m).count();
     let mut out = Vec::new();
     let streams = if k >= 2 {
         put_varint(&mut out, (count as u64) << 1 | 1);
         let mut bits = vec![0u8; count.div_ceil(8)];
         let common = count - k;
-        let (mut map, mut next) = (Vec::with_capacity(count), 0);
         for (i, &m) in merged.iter().enumerate() {
             if m {
                 bits[i / 8] |= 1 << (i % 8);
-                map.push(common);
-            } else {
-                map.push(next);
-                next += 1;
             }
         }
         out.extend_from_slice(&bits);
-        let (mut phys, _) = route(data, roots, shape_lens, map);
-        phys.resize(common + 1, Vec::new());
+        // flusso comune: i byte dei flussi uniti nell'ordine in cui sono stati scritti
+        let mut shared = Vec::with_capacity(merged.iter().zip(&logical).filter(|(m, _)| **m).map(|(_, s)| s.len()).sum());
+        let mut cursor = vec![0usize; count];
+        for &(s, n) in &log {
+            let (s, n) = (s as usize, n as usize);
+            if merged[s] {
+                shared.extend_from_slice(&logical[s][cursor[s]..cursor[s] + n]);
+                cursor[s] += n;
+            }
+        }
+        let mut phys: Vec<Vec<u8>> = logical.into_iter().zip(&merged).filter(|(_, m)| !**m).map(|(s, _)| s).collect();
+        debug_assert_eq!(phys.len(), common);
+        phys.push(shared);
         phys
     } else {
         put_varint(&mut out, (count as u64) << 1);
-        let mut logical = logical;
-        logical.resize(count, Vec::new());
         logical
     };
     let mut lz = crate::lz::LzEncoder::with_size(streams.iter().map(Vec::len).sum());
