@@ -16,4 +16,4 @@ flate2 = "1"
 zstd = "0.13"
 
 [workspace]
-members = ["bindings/python", "bindings/node", "bindings/wasm"]
+members = ["bindings/python", "bindings/node", "bindings/wasm", "bindings/c"]

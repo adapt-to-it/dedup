@@ -119,6 +119,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dedup-c"
+version = "0.0.1"
+dependencies = [
+ "dedup",
+]
+
+[[package]]
 name = "dedup-node"
 version = "0.0.1"
 dependencies = [

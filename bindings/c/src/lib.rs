@@ -1,0 +1,463 @@
+//! Interfaccia C di deDUP (vedi include/dedup.h).
+use std::ffi::{c_char, c_int};
+use std::panic::{self, AssertUnwindSafe};
+use std::ptr;
+use std::slice;
+
+use dedup::{Date, Decimal, EncodeOptions, Value};
+
+const DD_OK: c_int = 0;
+const DD_ERR_ARG: c_int = -1;
+const DD_ERR_STATE: c_int = -2;
+const DD_ERR_UTF8: c_int = -3;
+const DD_ERR_DECODE: c_int = -4;
+const DD_ERR_INTERNAL: c_int = -5;
+
+// ---- Utilità ----
+
+/// Esegue `f` intercettando i panic: in quel caso restituisce `fallback`.
+fn guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
+    panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
+}
+
+/// Byte da un puntatore con lunghezza; NULL è ammesso solo con lunghezza 0.
+fn raw_bytes<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
+    if p.is_null() {
+        return if len == 0 { Some(&[]) } else { None };
+    }
+    // SAFETY: il chiamante garantisce che p punti a len byte validi.
+    Some(unsafe { slice::from_raw_parts(p, len) })
+}
+
+// ---- Messaggi ----
+
+#[no_mangle]
+pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
+    let msg: &[u8] = match code {
+        DD_OK => b"nessun errore\0",
+        DD_ERR_ARG => b"puntatore nullo o argomento non valido\0",
+        DD_ERR_STATE => b"evento fuori posto\0",
+        DD_ERR_UTF8 => b"stringa o chiave non UTF-8\0",
+        DD_ERR_DECODE => b"messaggio non valido\0",
+        DD_ERR_INTERNAL => b"errore interno\0",
+        _ => b"codice di errore sconosciuto\0",
+    };
+    msg.as_ptr() as *const c_char
+}
+
+// ---- Scrittura ----
+
+enum Frame {
+    List(Vec<Value>),
+    /// Coppie completate e chiave in attesa del valore.
+    Map(Vec<(String, Value)>, Option<String>),
+}
+
+pub struct DdWriter {
+    stack: Vec<Frame>,
+    roots: Vec<Value>,
+}
+
+impl DdWriter {
+    /// Il livello più esterno accetta un valore se è radice, lista, o mappa con chiave pendente.
+    fn accepts(&self) -> bool {
+        match self.stack.last() {
+            Some(Frame::Map(_, key)) => key.is_some(),
+            _ => true,
+        }
+    }
+
+    /// Inserisce un valore completo nel contenitore aperto, o tra le radici.
+    fn place(&mut self, v: Value) -> c_int {
+        match self.stack.last_mut() {
+            None => self.roots.push(v),
+            Some(Frame::List(items)) => items.push(v),
+            Some(Frame::Map(pairs, key)) => match key.take() {
+                Some(k) => pairs.push((k, v)),
+                None => return DD_ERR_STATE,
+            },
+        }
+        DD_OK
+    }
+
+    fn open(&mut self, frame: Frame) -> c_int {
+        if !self.accepts() {
+            return DD_ERR_STATE;
+        }
+        self.stack.push(frame);
+        DD_OK
+    }
+
+    /// Chiude una lista (`list`) o una mappa; in caso di errore lo stato non cambia.
+    fn close(&mut self, list: bool) -> c_int {
+        let ok = match self.stack.last() {
+            Some(Frame::List(_)) => list,
+            Some(Frame::Map(_, key)) => !list && key.is_none(),
+            None => false,
+        };
+        if !ok {
+            return DD_ERR_STATE;
+        }
+        let frame = match self.stack.pop() {
+            Some(f) => f,
+            None => return DD_ERR_STATE,
+        };
+        if !self.accepts() {
+            self.stack.push(frame);
+            return DD_ERR_STATE;
+        }
+        let v = match frame {
+            Frame::List(items) => Value::List(items),
+            Frame::Map(pairs, _) => Value::Map(pairs),
+        };
+        self.place(v)
+    }
+}
+
+/// Esegue `f` sul writer, con i controlli su NULL e panic.
+fn with_writer(w: *mut DdWriter, f: impl FnOnce(&mut DdWriter) -> c_int) -> c_int {
+    guard(DD_ERR_INTERNAL, || {
+        if w.is_null() {
+            return DD_ERR_ARG;
+        }
+        // SAFETY: w viene da dd_writer_new e non è stato liberato.
+        f(unsafe { &mut *w })
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_writer_new() -> *mut DdWriter {
+    guard(ptr::null_mut(), || {
+        Box::into_raw(Box::new(DdWriter { stack: Vec::new(), roots: Vec::new() }))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_writer_free(w: *mut DdWriter) {
+    guard((), || {
+        if !w.is_null() {
+            // SAFETY: w viene da dd_writer_new e non è ancora stato liberato.
+            drop(unsafe { Box::from_raw(w) });
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_null(w: *mut DdWriter) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Null))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_bool(w: *mut DdWriter, value: c_int) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Bool(value != 0)))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_int(w: *mut DdWriter, value: i64) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Int(value)))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_float(w: *mut DdWriter, value: f64) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Float(value)))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_str(w: *mut DdWriter, s: *const c_char, len: usize) -> c_int {
+    with_writer(w, |wr| {
+        let bytes = match raw_bytes(s as *const u8, len) {
+            Some(b) => b,
+            None => return DD_ERR_ARG,
+        };
+        let text = match std::str::from_utf8(bytes) {
+            Ok(t) => t.to_owned(),
+            Err(_) => return DD_ERR_UTF8,
+        };
+        wr.place(Value::Str(text))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_bytes(w: *mut DdWriter, data: *const u8, len: usize) -> c_int {
+    with_writer(w, |wr| {
+        let bytes = match raw_bytes(data, len) {
+            Some(b) => b.to_vec(),
+            None => return DD_ERR_ARG,
+        };
+        wr.place(Value::Bytes(bytes))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_timestamp(w: *mut DdWriter, micros: i64) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Date(Date::Timestamp(micros))))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_timestamp_tz(w: *mut DdWriter, micros: i64, offset_min: i32) -> c_int {
+    with_writer(w, |wr| {
+        wr.place(Value::Date(Date::TimestampTz { micros, offset_min }))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_day(w: *mut DdWriter, days: i32) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Date(Date::Day(days))))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_time(w: *mut DdWriter, micros: u64) -> c_int {
+    with_writer(w, |wr| wr.place(Value::Date(Date::Time(micros))))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_decimal(w: *mut DdWriter, hi: i64, lo: u64, scale: u32) -> c_int {
+    with_writer(w, |wr| {
+        let mantissa = ((hi as i128) << 64) | (lo as i128);
+        wr.place(Value::Decimal(Decimal { mantissa, scale }))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_list_begin(w: *mut DdWriter) -> c_int {
+    with_writer(w, |wr| wr.open(Frame::List(Vec::new())))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_list_end(w: *mut DdWriter) -> c_int {
+    with_writer(w, |wr| wr.close(true))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_map_begin(w: *mut DdWriter) -> c_int {
+    with_writer(w, |wr| wr.open(Frame::Map(Vec::new(), None)))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_key(w: *mut DdWriter, k: *const c_char, len: usize) -> c_int {
+    with_writer(w, |wr| {
+        let bytes = match raw_bytes(k as *const u8, len) {
+            Some(b) => b,
+            None => return DD_ERR_ARG,
+        };
+        let text = match std::str::from_utf8(bytes) {
+            Ok(t) => t.to_owned(),
+            Err(_) => return DD_ERR_UTF8,
+        };
+        match wr.stack.last_mut() {
+            Some(Frame::Map(_, key)) if key.is_none() => {
+                *key = Some(text);
+                DD_OK
+            }
+            _ => DD_ERR_STATE,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_map_end(w: *mut DdWriter) -> c_int {
+    with_writer(w, |wr| wr.close(false))
+}
+
+#[no_mangle]
+pub extern "C" fn dd_writer_finish(
+    w: *mut DdWriter,
+    level4: c_int,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+) -> c_int {
+    guard(DD_ERR_INTERNAL, || {
+        if w.is_null() || out.is_null() || out_len.is_null() {
+            return DD_ERR_ARG;
+        }
+        // SAFETY: out e out_len sono non NULL e il chiamante li possiede.
+        unsafe {
+            *out = ptr::null_mut();
+            *out_len = 0;
+        }
+        // SAFETY: w viene da dd_writer_new e non è stato liberato.
+        let wr = unsafe { &mut *w };
+        if !wr.stack.is_empty() {
+            return DD_ERR_STATE;
+        }
+        let opts = EncodeOptions { entropy: level4 != 0, ..Default::default() };
+        let buf = dedup::encode(&wr.roots, &opts).into_boxed_slice();
+        let len = buf.len();
+        let p = Box::into_raw(buf) as *mut u8;
+        // SAFETY: vedi sopra; p e len descrivono il buffer appena creato.
+        unsafe {
+            *out = p;
+            *out_len = len;
+        }
+        wr.roots.clear();
+        DD_OK
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_buf_free(buf: *mut u8, len: usize) {
+    guard((), || {
+        if buf.is_null() {
+            return;
+        }
+        // SAFETY: buf e len vengono da dd_writer_finish.
+        drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buf, len)) });
+    })
+}
+
+// ---- Lettura ----
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub enum DdEventType {
+    Null = 1,
+    Bool,
+    Int,
+    Float,
+    Str,
+    Bytes,
+    ListBegin,
+    ListEnd,
+    MapBegin,
+    Key,
+    MapEnd,
+    Timestamp,
+    TimestampTz,
+    Day,
+    Time,
+    Decimal,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct DdEvent {
+    pub ty: DdEventType,
+    pub i: i64,
+    pub u: u64,
+    pub f: f64,
+    pub n: i32,
+    pub data: *const u8,
+    pub len: usize,
+}
+
+/// Evento senza payload.
+fn plain(ty: DdEventType) -> DdEvent {
+    DdEvent { ty, i: 0, u: 0, f: 0.0, n: 0, data: ptr::null(), len: 0 }
+}
+
+/// Evento con byte copiati in `blobs`, che restano fermi in memoria finché il lettore vive.
+fn blob_event(ty: DdEventType, bytes: &[u8], blobs: &mut Vec<Box<[u8]>>) -> DdEvent {
+    let blob: Box<[u8]> = bytes.into();
+    let ev = DdEvent { data: blob.as_ptr(), len: blob.len(), ..plain(ty) };
+    blobs.push(blob);
+    ev
+}
+
+fn date_event(d: Date) -> DdEvent {
+    match d {
+        Date::Timestamp(micros) => DdEvent { i: micros, ..plain(DdEventType::Timestamp) },
+        Date::TimestampTz { micros, offset_min } => DdEvent {
+            i: micros,
+            n: offset_min,
+            ..plain(DdEventType::TimestampTz)
+        },
+        Date::Day(days) => DdEvent { i: days as i64, ..plain(DdEventType::Day) },
+        Date::Time(micros) => DdEvent { i: micros as i64, ..plain(DdEventType::Time) },
+    }
+}
+
+/// Appiattisce un valore in pre-ordine.
+fn flatten(v: &Value, out: &mut Vec<DdEvent>, blobs: &mut Vec<Box<[u8]>>) {
+    match v {
+        Value::Null => out.push(plain(DdEventType::Null)),
+        Value::Bool(b) => out.push(DdEvent { i: *b as i64, ..plain(DdEventType::Bool) }),
+        Value::Int(i) => out.push(DdEvent { i: *i, ..plain(DdEventType::Int) }),
+        Value::Float(f) => out.push(DdEvent { f: *f, ..plain(DdEventType::Float) }),
+        Value::Str(s) => out.push(blob_event(DdEventType::Str, s.as_bytes(), blobs)),
+        Value::Bytes(b) => out.push(blob_event(DdEventType::Bytes, b, blobs)),
+        Value::List(items) => {
+            out.push(DdEvent { len: items.len(), ..plain(DdEventType::ListBegin) });
+            for item in items {
+                flatten(item, out, blobs);
+            }
+            out.push(plain(DdEventType::ListEnd));
+        }
+        Value::Map(pairs) => {
+            out.push(DdEvent { len: pairs.len(), ..plain(DdEventType::MapBegin) });
+            for (k, item) in pairs {
+                out.push(blob_event(DdEventType::Key, k.as_bytes(), blobs));
+                flatten(item, out, blobs);
+            }
+            out.push(plain(DdEventType::MapEnd));
+        }
+        Value::Date(d) => out.push(date_event(*d)),
+        Value::Decimal(d) => out.push(DdEvent {
+            i: (d.mantissa >> 64) as i64,
+            u: d.mantissa as u64,
+            n: d.scale as i32,
+            ..plain(DdEventType::Decimal)
+        }),
+    }
+}
+
+pub struct DdReader {
+    events: Vec<DdEvent>,
+    blobs: Vec<Box<[u8]>>,
+    pos: usize,
+}
+
+#[no_mangle]
+pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdReader) -> c_int {
+    guard(DD_ERR_INTERNAL, || {
+        if out.is_null() {
+            return DD_ERR_ARG;
+        }
+        // SAFETY: out non è NULL.
+        unsafe { *out = ptr::null_mut() };
+        let bytes = match raw_bytes(data, len) {
+            Some(b) => b,
+            None => return DD_ERR_ARG,
+        };
+        let roots = match dedup::decode(bytes) {
+            Ok(r) => r,
+            Err(_) => return DD_ERR_DECODE,
+        };
+        let mut rd = DdReader { events: Vec::new(), blobs: Vec::new(), pos: 0 };
+        for root in &roots {
+            flatten(root, &mut rd.events, &mut rd.blobs);
+        }
+        // SAFETY: out non è NULL.
+        unsafe { *out = Box::into_raw(Box::new(rd)) };
+        DD_OK
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_reader_free(r: *mut DdReader) {
+    guard((), || {
+        if !r.is_null() {
+            // SAFETY: r viene da dd_reader_new e non è ancora stato liberato.
+            drop(unsafe { Box::from_raw(r) });
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn dd_next(r: *mut DdReader, ev: *mut DdEvent) -> c_int {
+    guard(DD_ERR_INTERNAL, || {
+        if r.is_null() || ev.is_null() {
+            return DD_ERR_ARG;
+        }
+        // SAFETY: r viene da dd_reader_new e non è stato liberato.
+        let rd = unsafe { &mut *r };
+        match rd.events.get(rd.pos).copied() {
+            Some(e) => {
+                // SAFETY: ev non è NULL.
+                unsafe { *ev = e };
+                rd.pos += 1;
+                1
+            }
+            None => 0,
+        }
+    })
+}
