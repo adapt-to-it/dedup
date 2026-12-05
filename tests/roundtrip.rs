@@ -148,3 +148,20 @@ fn float_decimali_esatti() {
     let wide = encode(&[Value::Float(f64::from_bits(0x4050_A000_0000_0001))], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
     assert_eq!(wide.len() - one.len(), 5);
 }
+
+/// Livello 4, decodifica diretta dalle colonne: nessun byte alterato o troncamento fa andare in panico.
+#[test]
+fn l4_corrupted_never_panics() {
+    let r = sample();
+    let o = EncodeOptions { entropy: true, value_refs: false, tokens: false, ..Default::default() };
+    let b = encode(&r, &o);
+    assert_eq!(decode(&b).unwrap(), r);
+    for i in 0..b.len() {
+        for x in [0x01u8, 0x80, 0xFF] {
+            let mut c = b.clone();
+            c[i] ^= x;
+            let _ = decode(&c);
+        }
+        let _ = decode(&b[..i]);
+    }
+}

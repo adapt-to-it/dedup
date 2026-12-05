@@ -1,0 +1,160 @@
+//! Decodifica diretta del livello 4: valori costruiti dalle colonne, senza ricomporre i byte di §6.
+use super::{check_consumed, open, Sink, UnpackSink, Walker, MAX_DEPTH};
+use crate::decode::{value_at, Scope};
+use crate::value::{Date, Error, Value};
+use crate::wire::{dec_float_value, Reader};
+
+/// Come `unpack` seguito dalla lettura di §6, in una sola passata.
+pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], scope: &Scope) -> Result<Vec<Value>, Error> {
+    let (sink, count) = open(packed)?;
+    let mut w = Walker::new(sink, shape_lens);
+    let mut out = Vec::new();
+    for _ in 0..roots {
+        out.push(w.build(0, 0, scope)?);
+    }
+    check_consumed(&w, count)?;
+    Ok(out)
+}
+
+impl Walker<'_, UnpackSink> {
+    /// Un valore (§6) letto dal flusso logico `stream`.
+    fn build(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
+        if depth > MAX_DEPTH {
+            return Err(Error::BadBlock);
+        }
+        let tag = self.peek(stream)?;
+        let (ty, low) = (tag >> 4, tag & 0x0F);
+        // numeri con marcatore e float: il tag si consuma qui, il payload viene dai piani
+        match ty {
+            0xD => {
+                self.sink.get(stream)?;
+                return self.marker_value(stream, tag);
+            }
+            0x3 if low <= 2 => {
+                self.sink.get(stream)?;
+                return if low == 2 { self.dec_value(stream, tag) } else { self.float_value(stream, low) };
+            }
+            0x7 | 0x8 | 0x9 => {
+                self.sink.get(stream)?;
+                return self.container(stream, ty, low, depth, scope);
+            }
+            _ => {}
+        }
+        // gli altri tag stanno per intero nel flusso: li legge `value_at`
+        self.leaf(stream, depth, scope)
+    }
+
+    /// Il prossimo byte del flusso logico `stream`, senza consumarlo.
+    fn peek(&self, stream: usize) -> Result<u8, Error> {
+        let p = self.phys(stream)?;
+        let s = self.sink.streams.get(p).ok_or(Error::BadBlock)?;
+        if s.is_empty() {
+            return Err(Error::Eof);
+        }
+        Ok(self.sink.hist[s.start])
+    }
+
+    /// Flusso fisico del flusso logico `stream` (vuota la mappa = identità).
+    fn phys(&self, stream: usize) -> Result<usize, Error> {
+        if self.sink.map.is_empty() {
+            Ok(stream)
+        } else {
+            self.sink.map.get(stream).copied().ok_or(Error::BadBlock)
+        }
+    }
+
+    /// Valore con tutta la codifica nel flusso: `value_at` legge dalla parte ancora da leggere.
+    fn leaf(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
+        let p = self.phys(stream)?;
+        let range = self.sink.streams.get_mut(p).ok_or(Error::BadBlock)?;
+        let mut r = Reader::new(&self.sink.hist[range.clone()]);
+        let v = value_at(&mut r, scope, depth)?;
+        range.start += range.len() - r.remaining();
+        Ok(v)
+    }
+
+    /// `D0`/`D1`: int o data UTC, con gli stessi aggiornamenti di `marker`.
+    fn marker_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
+        match tag & 0x0F {
+            0 => {
+                let delta = self.read_delta(stream)?;
+                let prec = self.prec_int.get(&stream).copied().unwrap_or(0);
+                let v = prec.wrapping_add(delta);
+                self.prec_int.insert(stream, v);
+                Ok(Value::Int(v))
+            }
+            1 => {
+                let delta = self.read_delta(stream)?;
+                let prec = self.prec_date.get(&stream).copied().unwrap_or(0);
+                let us = prec.wrapping_add(delta);
+                self.prec_date.insert(stream, us);
+                Ok(Value::Date(Date::Timestamp(us)))
+            }
+            _ => Err(Error::BadTag(tag)),
+        }
+    }
+
+    /// `30`/`31`: payload byte `k` dal piano `p(stream, k)`, come in `value`.
+    fn float_value(&mut self, stream: usize, low: u8) -> Result<Value, Error> {
+        let mut buf = [0u8; 8];
+        let n = if low == 0 { 4 } else { 8 };
+        for (k, b) in buf[..n].iter_mut().enumerate() {
+            let p = self.plane(stream, k);
+            *b = self.sink.get(p)?;
+        }
+        if low == 0 {
+            Ok(Value::Float(f32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]) as f64))
+        } else {
+            Ok(Value::Float(f64::from_le_bytes(buf)))
+        }
+    }
+
+    /// `32`: scala dal flusso, mantissa come delta nei piani, come `dec_float`.
+    fn dec_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
+        let prec = self.prec_dec.get(&stream).copied().unwrap_or(0);
+        let s = self.sink.get(stream)?;
+        let m = prec.wrapping_add(self.read_delta(stream)?);
+        self.prec_dec.insert(stream, m);
+        dec_float_value(m, s).map(Value::Float).ok_or(Error::BadTag(tag))
+    }
+
+    /// `7` lista, `8` mappa libera, `9` oggetto con forma: figli letti come in `value`.
+    fn container(&mut self, stream: usize, ty: u8, low: u8, depth: usize, scope: &Scope) -> Result<Value, Error> {
+        match ty {
+            0x7 => {
+                let n = self.param(stream, low, false)?;
+                let mut items = Vec::new();
+                for _ in 0..n {
+                    items.push(self.build(stream, depth + 1, scope)?);
+                }
+                Ok(Value::List(items))
+            }
+            0x8 => {
+                let n = self.param(stream, low, false)?;
+                let mut pairs = Vec::new();
+                for _ in 0..n {
+                    let k = self.varint(stream, false)?;
+                    let key = scope.get_key(k)?.to_owned();
+                    pairs.push((key, self.build(stream, depth + 1, scope)?));
+                }
+                Ok(Value::Map(pairs))
+            }
+            _ => {
+                let s = self.param(stream, low, false)?;
+                if s >= self.shape_lens.len() as u64 {
+                    return Err(Error::BadIndex);
+                }
+                let s = s as usize;
+                let shape = scope.get_shape(s as u64)?;
+                let mut pairs = Vec::with_capacity(self.shape_lens[s]);
+                for i in 0..self.shape_lens[s] {
+                    let col = self.column(s, i);
+                    let k = *shape.get(i).ok_or(Error::BadIndex)?;
+                    let key = scope.get_key(k as u64)?.to_owned();
+                    pairs.push((key, self.build(col, depth + 1, scope)?));
+                }
+                Ok(Value::Map(pairs))
+            }
+        }
+    }
+}

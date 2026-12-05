@@ -5,6 +5,9 @@ use crate::value::{Error, PARAM_EXT};
 use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
 use ahash::AHashMap;
 
+mod build;
+pub(crate) use build::unpack_values;
+
 /// Profondità massima di annidamento dei valori.
 const MAX_DEPTH: usize = 512;
 
@@ -509,6 +512,23 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
 
 /// Inverso di `pack`: restituisce esattamente i byte originali dei dati.
 pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>, Error> {
+    let (sink, count) = open(packed)?;
+    let mut w = Walker::new(sink, shape_lens);
+    w.roots(roots)?;
+    check_consumed(&w, count)?;
+    Ok(w.sink.out)
+}
+
+/// Ogni flusso consumato per intero, e tanti flussi logici quanti ne usa la grammatica.
+fn check_consumed(w: &Walker<'_, UnpackSink>, count: usize) -> Result<(), Error> {
+    if w.next != count || w.sink.streams.iter().any(|s| !s.is_empty()) {
+        return Err(Error::BadBlock);
+    }
+    Ok(())
+}
+
+/// Legge intestazione, mappa e flussi fisici: restituisce la sorgente pronta e il numero di flussi logici.
+fn open(packed: &[u8]) -> Result<(UnpackSink, usize), Error> {
     let mut r = Reader::new(packed);
     let head = r.varint()?;
     let count = usize::try_from(head >> 1).map_err(|_| Error::BadBlock)?;
@@ -544,13 +564,7 @@ pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>
     if r.remaining() != 0 {
         return Err(Error::BadBlock);
     }
-    let mut w = Walker::new(UnpackSink { hist, streams, map, out: Vec::with_capacity(packed.len() * 3) }, shape_lens);
-    w.roots(roots)?;
-    // ogni flusso consumato per intero, e tanti flussi logici quanti ne usa la grammatica
-    if w.next != count || w.sink.streams.iter().any(|s| !s.is_empty()) {
-        return Err(Error::BadBlock);
-    }
-    Ok(w.sink.out)
+    Ok((UnpackSink { hist, streams, map, out: Vec::with_capacity(packed.len() * 3) }, count))
 }
 
 #[cfg(test)]

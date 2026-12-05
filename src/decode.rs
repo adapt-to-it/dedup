@@ -120,15 +120,11 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
     }
     let empty = Legend::default();
     let scope = Scope { g: &*global, d: delta.as_ref().unwrap_or(&empty) };
-    // Livello 4 (§7.1): i dati viaggiano impacchettati in colonne.
-    let unpacked;
-    let data = if ent {
+    // Livello 4 (§7.1): i valori si costruiscono direttamente dalle colonne.
+    if ent {
         let lens: Vec<usize> = scope.g.shapes.iter().chain(scope.d.shapes.iter()).map(|s| s.len()).collect();
-        unpacked = crate::entropy::unpack(data, count, &lens)?;
-        &unpacked[..]
-    } else {
-        data
-    };
+        return crate::entropy::unpack_values(data, count, &lens, &scope);
+    }
     let mut dr = Reader::new(data);
     let mut out = Vec::with_capacity(cap(count, &dr));
     for _ in 0..count {
@@ -141,18 +137,18 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
 }
 
 /// Spazio degli indici (§5.5): la globale, poi la Δlegenda del blocco.
-struct Scope<'a> {
+pub(crate) struct Scope<'a> {
     g: &'a Legend,
     d: &'a Legend,
 }
 
 impl Scope<'_> {
-    fn get_key(&self, i: u64) -> Result<&str, Error> {
+    pub(crate) fn get_key(&self, i: u64) -> Result<&str, Error> {
         pick(self.g.keys.as_slice(), self.d.keys.as_slice(), i)
             .map(String::as_str)
             .ok_or(Error::BadIndex)
     }
-    fn get_shape(&self, i: u64) -> Result<&[u32], Error> {
+    pub(crate) fn get_shape(&self, i: u64) -> Result<&[u32], Error> {
         pick(self.g.shapes.as_slice(), self.d.shapes.as_slice(), i)
             .map(Vec::as_slice)
             .ok_or(Error::BadIndex)
@@ -184,7 +180,7 @@ fn value(r: &mut Reader, s: &Scope) -> Result<Value, Error> {
     value_at(r, s, 0)
 }
 
-fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value, Error> {
+pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value, Error> {
     if depth > MAX_DEPTH {
         return Err(Error::BadBlock);
     }
