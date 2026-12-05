@@ -13,17 +13,38 @@ pub const MAX_STREAM_LEN: usize = 1 << 28;
 /// Scrive un flusso scegliendo il più corto fra i modi 0–3.
 /// `lz` è il match finder del blocco: riceve ogni flusso, che diventa storia per i successivi.
 pub fn put_stream(out: &mut Vec<u8>, raw: &[u8], lz: &mut crate::lz::LzEncoder) {
-    let start = out.len();
-    put_basic(out, raw);
+    let blen = basic_len(raw);
     if let Some(body) = lz.put_body(raw) {
         let lz_len = varint_len(raw.len() as u64) + 1 + body.len();
-        if lz_len < out.len() - start {
-            out.truncate(start);
+        if lz_len < blen {
             put_varint(out, raw.len() as u64);
             out.push(3);
             out.extend_from_slice(&body);
+            return;
         }
     }
+    put_basic(out, raw);
+}
+
+/// Byte esatti che `put_basic` scriverebbe per `raw`, calcolati dalle sole frequenze.
+fn basic_len(raw: &[u8]) -> usize {
+    let v = varint_len(raw.len() as u64);
+    if raw.is_empty() {
+        return v + 1;
+    }
+    let mut freq = [0u64; 256];
+    for &b in raw {
+        freq[b as usize] += 1;
+    }
+    let nsym = freq.iter().filter(|&&f| f > 0).count();
+    if nsym == 1 {
+        return v + 2;
+    }
+    let lens = code_lengths(&freq);
+    let nbits: u64 = (0..256).map(|s| freq[s] * lens[s] as u64).sum();
+    let nb = nbits.div_ceil(8) as usize;
+    let body = varint_len(nsym as u64) + 2 * nsym + varint_len(nb as u64) + nb;
+    v + 1 + body.min(raw.len())
 }
 
 /// Scrive un flusso con i soli modi 0–2 (anche i sotto-flussi del modo LZ).
@@ -93,7 +114,8 @@ pub fn put_basic(out: &mut Vec<u8>, raw: &[u8]) {
 }
 
 /// Legge un flusso in uno qualsiasi dei modi 0–3 e lo aggiunge a `hist`, la storia del blocco.
-pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<Vec<u8>, Error> {
+/// Restituisce l'intervallo del flusso dentro `hist`.
+pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<std::ops::Range<usize>, Error> {
     let len = read_len(r)?;
     if len > MAX_STREAM_LEN - hist.len().min(MAX_STREAM_LEN) {
         return Err(Error::BadBlock);
@@ -103,12 +125,20 @@ pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<Vec<u8>, Error>
         3 => crate::lz::read_body(r, len, hist)?,
         m => hist.extend_from_slice(&read_mode(r, m, len)?),
     }
-    Ok(hist[start..].to_vec())
+    Ok(start..hist.len())
 }
 
 /// Legge un flusso con i soli modi 0–2.
 pub fn read_basic(r: &mut Reader) -> Result<Vec<u8>, Error> {
+    read_basic_max(r, MAX_STREAM_LEN)
+}
+
+/// Come `read_basic`, rifiutando lunghezze oltre `max` prima di allocare.
+pub fn read_basic_max(r: &mut Reader, max: usize) -> Result<Vec<u8>, Error> {
     let len = read_len(r)?;
+    if len > max {
+        return Err(Error::BadBlock);
+    }
     let m = r.u8()?;
     read_mode(r, m, len)
 }
@@ -277,6 +307,22 @@ fn read_huffman(r: &mut Reader, len: usize) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn basic_len_matches_put_basic() {
+        let mut seed = 7u64;
+        let mut cases: Vec<Vec<u8>> = vec![vec![], vec![5], vec![9; 300], (0..=255).collect()];
+        for n in [2usize, 17, 100, 1000, 5000] {
+            for spread in [2u64, 5, 40, 256] {
+                cases.push((0..n).map(|_| { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1); ((seed >> 33) % spread) as u8 }).collect());
+            }
+        }
+        for raw in &cases {
+            let mut out = Vec::new();
+            put_basic(&mut out, raw);
+            assert_eq!(basic_len(raw), out.len(), "len {}", raw.len());
+        }
+    }
     use super::*;
 
     fn encode(raw: &[u8]) -> Vec<u8> {
@@ -288,7 +334,9 @@ mod tests {
     fn roundtrip(raw: &[u8]) -> Vec<u8> {
         let enc = encode(raw);
         let mut r = Reader::new(&enc);
-        let back = read_stream(&mut r, &mut Vec::new()).unwrap();
+        let mut h = Vec::new();
+        let rg = read_stream(&mut r, &mut h).unwrap();
+        let back = h[rg].to_vec();
         assert_eq!(r.remaining(), 0);
         assert_eq!(back, raw);
         enc

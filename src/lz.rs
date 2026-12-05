@@ -1,5 +1,7 @@
 //! Modo LZ di un flusso (SPEC §7.1, modo 3): match finder con storia condivisa del blocco.
-use crate::huffman::{put_basic, read_basic};
+use crate::huffman::{put_basic, read_basic_max};
+#[cfg(test)]
+use crate::huffman::read_basic;
 use crate::value::Error;
 use crate::wire::{put_varint, varint_len, Reader};
 
@@ -201,10 +203,11 @@ pub fn read_body(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), E
 
 fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error> {
     let nseq = r.varint()?;
-    let lits = read_basic(r)?;
-    let lit_lens = read_basic(r)?;
-    let match_lens = read_basic(r)?;
-    let codes = read_basic(r)?;
+    // nessun sotto-flusso può superare `len`: ogni sequenza produce almeno un byte
+    let lits = read_basic_max(r, len)?;
+    let lit_lens = read_basic_max(r, len)?;
+    let match_lens = read_basic_max(r, len)?;
+    let codes = read_basic_max(r, len)?;
     let n_extra = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     let mut bits = BitReader { buf: r.take(n_extra)?, pos: 0 };
     let (mut lr, mut mr, mut cr) = (codes_of(&lit_lens), codes_of(&match_lens), codes_of(&codes));
@@ -229,9 +232,14 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
         if d > hist.len() {
             return Err(Error::BadBlock);
         }
-        for _ in 0..m_len {
-            let b = hist[hist.len() - d];
-            hist.push(b);
+        let from = hist.len() - d;
+        if d >= m_len {
+            hist.extend_from_within(from..from + m_len);
+        } else {
+            for i in 0..m_len {
+                let b = hist[from + i];
+                hist.push(b);
+            }
         }
     }
     if lits.len() - lit_pos != len - (hist.len() - start) {

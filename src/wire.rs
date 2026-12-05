@@ -35,31 +35,20 @@ pub fn dec_float(f: f64) -> Option<(i64, u8)> {
     if !f.is_finite() || (f == 0.0 && f.is_sign_negative()) {
         return None;
     }
-    use std::io::Write;
-    let mut buf = [0u8; 48];
-    let mut cur = std::io::Cursor::new(&mut buf[..]);
-    write!(cur, "{:e}", f).ok()?; // cifre più corte che rileggono f
-    let n = cur.position() as usize;
-    let txt = std::str::from_utf8(&buf[..n]).ok()?;
-    let (mant, exp) = txt.split_once('e')?;
-    let exp: i32 = exp.parse().ok()?;
-    let (mut m, mut digits) = (0i64, 0i32);
-    for c in mant.bytes().filter(u8::is_ascii_digit) {
-        m = m.checked_mul(10)?.checked_add((c - b'0') as i64)?;
-        digits += 1;
+    // scala minima s con m = round(f·10^s) esatto. Per |f·10^s| < 2^41 l'errore del
+    // prodotto è < 2^-11, quindi m è l'unico intero candidato; oltre, la forma decimale
+    // non è più corta degli 8 byte binari e si rinuncia.
+    for (s, &p) in POW10.iter().enumerate() {
+        let x = f * p;
+        if !(x.abs() < (1u64 << 41) as f64) {
+            return None;
+        }
+        let m = x.round();
+        if m / p == f {
+            return Some((m as i64, s as u8));
+        }
     }
-    let mut scale = digits - 1 - exp;
-    while scale < 0 {
-        m = m.checked_mul(10)?;
-        scale += 1;
-    }
-    if scale >= POW10.len() as i32 {
-        return None;
-    }
-    let m = if mant.starts_with('-') { -m } else { m };
-    let s = scale as u8;
-    // verifica difensiva: deve rileggere gli stessi bit
-    (dec_float_value(m, s)?.to_bits() == f.to_bits()).then_some((m, s))
+    None
 }
 
 pub fn varint_len(v: u64) -> usize {
@@ -129,5 +118,60 @@ impl<'a> Reader<'a> {
     /// Risolve il parametro: diretto se < 15, altrimenti varint.
     pub fn param(&mut self, low: u8) -> Result<u64, Error> {
         if low < PARAM_EXT { Ok(low as u64) } else { self.varint() }
+    }
+}
+
+#[cfg(test)]
+mod dec_float_tests {
+    use super::*;
+
+    /// Algoritmo precedente: cifre più corte via formattazione testuale.
+    fn reference(f: f64) -> Option<(i64, u8)> {
+        if !f.is_finite() || (f == 0.0 && f.is_sign_negative()) {
+            return None;
+        }
+        let txt = format!("{:e}", f);
+        let (mant, exp) = txt.split_once('e')?;
+        let exp: i32 = exp.parse().ok()?;
+        let (mut m, mut digits) = (0i64, 0i32);
+        for c in mant.bytes().filter(u8::is_ascii_digit) {
+            m = m.checked_mul(10)?.checked_add((c - b'0') as i64)?;
+            digits += 1;
+        }
+        let mut scale = digits - 1 - exp;
+        while scale < 0 {
+            m = m.checked_mul(10)?;
+            scale += 1;
+        }
+        if scale >= POW10.len() as i32 {
+            return None;
+        }
+        let m = if mant.starts_with('-') { -m } else { m };
+        (dec_float_value(m, scale as u8)?.to_bits() == f.to_bits()).then_some((m, scale as u8))
+    }
+
+    #[test]
+    fn fast_path_matches_reference_below_2_41() {
+        let mut seed = 3u64;
+        let mut next = || { seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); seed };
+        let mut vals = vec![0.0, 1.0, -1.0, 0.1, 0.3, 100.0, 1e22, 1e-22, 123.456, -65.61361699999998, 5e-324, f64::MAX];
+        for _ in 0..200_000 {
+            let r = next();
+            vals.push(f64::from_bits(r)); // bit casuali
+            let digits = (r % 9) as i32;
+            let m = ((r >> 20) % 10i64.pow(1 + (r % 12) as u32) as u64) as f64;
+            vals.push(if r & 1 == 0 { m } else { -m } / 10f64.powi(digits)); // decimali brevi
+        }
+        for f in vals {
+            let got = dec_float(f);
+            if let Some((m, s)) = got {
+                assert_eq!(dec_float_value(m, s).unwrap().to_bits(), f.to_bits(), "{f}");
+            }
+            match reference(f) {
+                Some((m, s)) if m.unsigned_abs() < 1 << 41 => assert_eq!(got, Some((m, s)), "{f:e}"),
+                Some(_) => {}
+                None => assert_eq!(got, None, "{f:e}"),
+            }
+        }
     }
 }

@@ -377,28 +377,30 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     let chunk = if opts.block_roots == 0 { roots.len().max(1) } else { opts.block_roots };
     let mut index: Vec<(usize, usize)> = Vec::new();
     let mut data: Vec<u8> = Vec::new();
+    // Con il livello 4 un blocco non può superare `BLOCK_CAP` byte di dati (SPEC §7.1):
+    // il gruppo si spezza ai confini fra radici. Il dizionario è globale, quindi i pezzi
+    // restano decodificabili da soli. Una singola radice oltre il limite non si può spezzare.
+    let mut blocks: Vec<(usize, usize)> = Vec::new(); // (radici, byte di dati) di ogni pezzo
     for (i, group) in roots.chunks(chunk).enumerate() {
-        let copy = opts.legend_copy_every > 0 && i > 0 && i % opts.legend_copy_every == 0;
-        let start = out.len();
-        index.push((start, group.len()));
-        out.push(if copy { B_LEGEND_COPY } else { 0 });
-        if copy {
-            put_varint(&mut out, global.len() as u64);
-            out.extend_from_slice(&global);
-        }
         data.clear();
+        blocks.clear();
+        let (mut n, mut from) = (0usize, 0usize);
         for root in group {
+            let before = data.len();
             enc.put_value(&mut data, root);
+            if opts.entropy && n > 0 && data.len() - from > BLOCK_CAP {
+                blocks.push((n, before - from));
+                (n, from) = (0, before);
+            }
+            n += 1;
         }
-        if opts.entropy {
-            data = crate::entropy::pack(&data, group.len() as u64, &shape_lens);
-        }
-        put_varint(&mut out, group.len() as u64);
-        put_varint(&mut out, data.len() as u64);
-        out.extend_from_slice(&data);
-        if opts.crc {
-            let sum = crc32c::crc32c(&out[start..]);
-            out.extend_from_slice(&sum.to_le_bytes());
+        blocks.push((n, data.len() - from));
+        let mut at = 0usize;
+        for (j, &(nroots, nbytes)) in blocks.iter().enumerate() {
+            let piece = &data[at..at + nbytes];
+            at += nbytes;
+            let copy = j == 0 && opts.legend_copy_every > 0 && i > 0 && i % opts.legend_copy_every == 0;
+            put_block(&mut out, &mut index, piece, nroots, copy, &global, &shape_lens, opts);
         }
     }
 
@@ -413,6 +415,45 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         out.extend_from_slice(&(index_at as u64).to_le_bytes());
     }
     out
+}
+
+/// Limite dei dati di un blocco con il livello 4, con margine sotto `MAX_STREAM_LEN`
+/// perché delta e piani possono allungare di poco i flussi rispetto ai dati di §6.
+const BLOCK_CAP: usize = if cfg!(test) { 4096 } else { crate::huffman::MAX_STREAM_LEN / 2 };
+
+/// Scrive un blocco (§7): copia opzionale della legenda, dati (impacchettati col livello 4), CRC.
+#[allow(clippy::too_many_arguments)]
+fn put_block(
+    out: &mut Vec<u8>,
+    index: &mut Vec<(usize, usize)>,
+    data: &[u8],
+    nroots: usize,
+    copy: bool,
+    global: &[u8],
+    shape_lens: &[usize],
+    opts: &EncodeOptions,
+) {
+    let start = out.len();
+    index.push((start, nroots));
+    out.push(if copy { B_LEGEND_COPY } else { 0 });
+    if copy {
+        put_varint(out, global.len() as u64);
+        out.extend_from_slice(global);
+    }
+    let packed;
+    let data = if opts.entropy {
+        packed = crate::entropy::pack(data, nroots as u64, shape_lens);
+        &packed[..]
+    } else {
+        data
+    };
+    put_varint(out, nroots as u64);
+    put_varint(out, data.len() as u64);
+    out.extend_from_slice(data);
+    if opts.crc {
+        let sum = crc32c::crc32c(&out[start..]);
+        out.extend_from_slice(&sum.to_le_bytes());
+    }
 }
 
 impl Enc {
@@ -825,6 +866,21 @@ mod tests {
             crc: o.crc,
             legend_copy_every: o.legend_copy_every,
         }
+    }
+
+    #[test]
+    fn l4_splits_oversized_blocks() {
+        // con cfg(test) BLOCK_CAP = 4096: 500 utenti superano il limite e vanno in più blocchi
+        let mut rng = Rng(11);
+        let roots: Vec<Value> = (0..500).map(|i| user(&mut rng, i)).collect();
+        let opts = EncodeOptions { entropy: true, value_refs: false, tokens: false, index: true, ..EncodeOptions::default() };
+        let bytes = encode(&roots, &opts);
+        let back = crate::decode::decode(&bytes).expect("decodifica");
+        assert!(back == roots);
+        // l'indice in coda: offset a 8 byte, poi il numero di blocchi
+        let at = u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap()) as usize;
+        let nblocks = crate::wire::Reader::new(&bytes[at..]).varint().unwrap();
+        assert!(nblocks > 1, "un solo blocco");
     }
 
     fn check(roots: &[Value], opts: &EncodeOptions) {

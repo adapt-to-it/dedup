@@ -244,7 +244,7 @@ Chi spacchetta, letto `D0`/`D1` in `S`, legge il varint dai piani di `S`, ricost
 
 **Scelte dell'encoder con il livello 4 (non normativo).** Con il livello 4 l'encoder non usa riferimenti a valori né token: le colonne e l'LZ con storia condivisa trovano le stesse ripetizioni, e i riferimenti le spezzerebbero. Il formato non cambia: un decoder accetta anche messaggi con riferimenti e token insieme al livello 4.
 
-**Limiti del decoder.** Un decoder rifiuta un blocco in cui la somma delle lunghezze originali dei flussi supera 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma).
+**Limiti del decoder.** Un decoder rifiuta un blocco in cui la somma delle lunghezze originali dei flussi supera 2²⁸ byte e un annidamento oltre 512 livelli (`list`, `map`, oggetti con forma). Rifiuta anche un sotto-flusso del modo 3 (letterali, lunghezze, codici) più lungo del flusso che lo contiene. Un encoder conforme spezza ai confini fra radici i blocchi che supererebbero il limite; una singola radice oltre il limite non è codificabile al livello 4.
 
 **Formato impacchettato.**
 

@@ -20,6 +20,8 @@ trait Sink {
     const PACKING: bool;
     fn get(&mut self, stream: usize) -> Result<u8, Error>;
     fn put(&mut self, stream: usize, b: u8);
+    /// `n` byte dal flusso `stream` all'uscita (o al flusso), in blocco.
+    fn copy(&mut self, stream: usize, n: usize) -> Result<(), Error>;
 }
 
 struct PackSink<'a> {
@@ -48,10 +50,23 @@ impl Sink for PackSink<'_> {
         }
         self.streams[stream].push(b);
     }
+    fn copy(&mut self, stream: usize, n: usize) -> Result<(), Error> {
+        let stream = if self.map.is_empty() { stream } else { self.map[stream] };
+        while self.streams.len() <= stream {
+            self.streams.push(Vec::new());
+        }
+        let src = self.data.get(self.pos..self.pos + n).expect("dati troncati");
+        self.streams[stream].extend_from_slice(src);
+        self.pos += n;
+        Ok(())
+    }
 }
 
 struct UnpackSink {
-    streams: Vec<std::vec::IntoIter<u8>>,
+    /// storia del blocco: tutti i flussi fisici decodificati, uno dopo l'altro
+    hist: Vec<u8>,
+    /// parte ancora da leggere di ogni flusso fisico dentro `hist`
+    streams: Vec<std::ops::Range<usize>>,
     /// flusso logico → fisico; vuota = identità
     map: Vec<usize>,
     out: Vec<u8>,
@@ -63,12 +78,37 @@ impl Sink for UnpackSink {
     fn get(&mut self, stream: usize) -> Result<u8, Error> {
         let stream = if self.map.is_empty() { stream } else { *self.map.get(stream).ok_or(Error::BadBlock)? };
         let s = self.streams.get_mut(stream).ok_or(Error::BadBlock)?;
-        s.next().ok_or(Error::Eof)
+        let i = s.next().ok_or(Error::Eof)?;
+        Ok(self.hist[i])
     }
 
     fn put(&mut self, _stream: usize, b: u8) {
         self.out.push(b);
     }
+
+    fn copy(&mut self, stream: usize, n: usize) -> Result<(), Error> {
+        let stream = if self.map.is_empty() { stream } else { *self.map.get(stream).ok_or(Error::BadBlock)? };
+        let s = self.streams.get_mut(stream).ok_or(Error::BadBlock)?;
+        if s.len() < n {
+            return Err(Error::Eof);
+        }
+        self.out.extend_from_slice(&self.hist[s.start..s.start + n]);
+        s.start += n;
+        Ok(())
+    }
+}
+
+/// Come `put_zvarint`, ma su un buffer in stack: (byte, lunghezza).
+fn zvarint_stack(v: i64) -> ([u8; 10], usize) {
+    let mut z = ((v << 1) ^ (v >> 63)) as u64;
+    let (mut buf, mut n) = ([0u8; 10], 0);
+    while z >= 0x80 {
+        buf[n] = z as u8 | 0x80;
+        n += 1;
+        z >>= 7;
+    }
+    buf[n] = z as u8;
+    (buf, n + 1)
 }
 
 /// Inverso dello zigzag usato da `put_zvarint`.
@@ -84,7 +124,8 @@ struct Walker<'a, S> {
     /// colonna di ogni coppia (forma, campo)
     ids: AHashMap<(usize, usize), usize>,
     /// flusso piano di ogni coppia (flusso, posizione del byte)
-    planes: AHashMap<(usize, usize), usize>,
+    /// indicizzato per flusso; `u32::MAX` = piano non ancora assegnato. k < 10 (zvarint) o < 8 (float)
+    planes: Vec<[u32; 10]>,
     /// ultimo int di ogni flusso (§7.1), `0` all'inizio del blocco
     prec_int: AHashMap<usize, i64>,
     /// ultima data UTC di ogni flusso (§7.1), `0` all'inizio del blocco
@@ -101,7 +142,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             sink,
             shape_lens,
             ids: AHashMap::new(),
-            planes: AHashMap::new(),
+            planes: Vec::new(),
             prec_int: AHashMap::new(),
             prec_date: AHashMap::new(),
             prec_dec: AHashMap::new(),
@@ -129,11 +170,15 @@ impl<'a, S: Sink> Walker<'a, S> {
 
     /// Flusso piano del byte `k` del flusso `s`: assegnato alla prima comparsa, come le colonne.
     fn plane(&mut self, s: usize, k: usize) -> usize {
-        if let Some(&id) = self.planes.get(&(s, k)) {
-            return id;
+        if s >= self.planes.len() {
+            self.planes.resize(s + 1, [u32::MAX; 10]);
+        }
+        let e = self.planes[s][k];
+        if e != u32::MAX {
+            return e as usize;
         }
         let id = self.next;
-        self.planes.insert((s, k), id);
+        self.planes[s][k] = id as u32;
         self.next += 1;
         id
     }
@@ -161,11 +206,8 @@ impl<'a, S: Sink> Walker<'a, S> {
 
     /// `n` byte di payload (stringhe, bytes, mantissa), copiati nel flusso.
     fn payload(&mut self, stream: usize, n: u64) -> Result<(), Error> {
-        for _ in 0..n {
-            let b = self.sink.get(stream)?;
-            self.sink.put(stream, b);
-        }
-        Ok(())
+        let n = usize::try_from(n).map_err(|_| Error::BadBlock)?;
+        self.sink.copy(stream, n)
     }
 
     /// Scrive in uscita (decompressione) o nel flusso (compressione) il tag minimo di §6.
@@ -184,9 +226,8 @@ impl<'a, S: Sink> Walker<'a, S> {
     /// Compressione: scrive il marcatore seguito dal delta come zvarint, i cui byte vanno ai piani.
     fn put_delta(&mut self, stream: usize, marker: u8, delta: i64) {
         self.sink.put(stream, marker);
-        let mut buf = Vec::new();
-        put_zvarint(&mut buf, delta);
-        for (k, &b) in buf.iter().enumerate() {
+        let (buf, nb) = zvarint_stack(delta);
+        for (k, &b) in buf[..nb].iter().enumerate() {
             let p = self.plane(stream, k);
             self.sink.put(p, b);
         }
@@ -481,15 +522,15 @@ pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>
     let mut streams = Vec::new();
     let mut hist = Vec::new();
     for _ in 0..physical {
-        streams.push(read_stream(&mut r, &mut hist)?.into_iter());
+        streams.push(read_stream(&mut r, &mut hist)?);
     }
     if r.remaining() != 0 {
         return Err(Error::BadBlock);
     }
-    let mut w = Walker::new(UnpackSink { streams, map, out: Vec::new() }, shape_lens);
+    let mut w = Walker::new(UnpackSink { hist, streams, map, out: Vec::with_capacity(packed.len() * 3) }, shape_lens);
     w.roots(roots)?;
     // ogni flusso consumato per intero, e tanti flussi logici quanti ne usa la grammatica
-    if w.next != count || w.sink.streams.iter().any(|s| !s.as_slice().is_empty()) {
+    if w.next != count || w.sink.streams.iter().any(|s| !s.is_empty()) {
         return Err(Error::BadBlock);
     }
     Ok(w.sink.out)
@@ -497,6 +538,16 @@ pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn zvarint_stack_matches_put_zvarint() {
+        for v in [0i64, 1, -1, 63, -64, 64, 1 << 40, -(1 << 40), i64::MAX, i64::MIN] {
+            let mut want = Vec::new();
+            put_zvarint(&mut want, v);
+            let (buf, n) = zvarint_stack(v);
+            assert_eq!(&buf[..n], &want[..]);
+        }
+    }
     use super::*;
     use crate::huffman::put_stream;
     use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
