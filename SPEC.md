@@ -69,7 +69,7 @@ Note di mappatura per i linguaggi:
 | Campo | Dimensione | Contenuto |
 |---|---|---|
 | magic | 4 byte | `DDUP` (`0x44 0x44 0x55 0x50`) |
-| versione | 1 byte | `0x00` per la v0 |
+| versione | 1 byte | `0x01` per la v1; i decoder rifiutano le versioni che non conoscono. `0x00` erano le bozze, non più leggibili |
 | flag | 1 byte | vedi sotto |
 | lunghezza legenda globale | varint | byte della sezione legenda (di §5, o impacchettata con il flag 6); `0` = nessuna legenda |
 

@@ -7,7 +7,7 @@ fn map(p: &[(&str, Value)]) -> Value { Value::Map(p.iter().map(|(k, v)| (k.to_st
 /// SPEC §9: due record con forma F0 e riferimento V0.
 fn example() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
-    m.extend_from_slice(&[0x00, 0x03, 0x1D]);
+    m.extend_from_slice(&[0x01, 0x03, 0x1D]);
     m.extend_from_slice(b"\x03\x02id\x04nome\x05stato");
     m.extend_from_slice(&[0x01, 0x03, 0x00, 0x01, 0x02]);
     m.extend_from_slice(b"\x01\x46attivo");
@@ -21,7 +21,7 @@ fn example() -> Vec<u8> {
 /// Token globali, Δlegenda nel blocco 2, indice e trailer.
 fn blocks() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
-    m.extend_from_slice(&[0x00, 0x16, 0x10]);
+    m.extend_from_slice(&[0x01, 0x16, 0x10]);
     m.extend_from_slice(b"\x01\x05stato\x00\x00\x01\x05attiv");
     m.extend_from_slice(b"\x00\x02\x0A\x52\x00\x03o\x81\x00\x52\x00\x03a");
     m.extend_from_slice(b"\x02\x0D\x01\x04nota\x00\x01\x43xyz\x00");
@@ -55,7 +55,7 @@ fn tokens_delta_index() {
 #[test]
 fn scalars_without_legend() {
     let mut m = b"DDUP".to_vec();
-    m.extend_from_slice(&[0x00, 0x00, 0x00, 0x00, 0x01, 0x1C, 0x79]);
+    m.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x01, 0x1C, 0x79]);
     m.extend_from_slice(&[0xB0, 0x80, 0x89, 0x7A, 0xC0, 0xF2, 0xC0, 0x01, 0x02, 0xB2, 0xF0, 0xA8, 0x02]);
     m.extend_from_slice(&[0x24, 0x1F, 0xAC, 0x02, 0x30, 0x00, 0x00, 0xC0, 0x3F, 0x02, 0x00, 0x62, 0x01, 0x02]);
     let want = vec![Value::List(vec![
@@ -78,9 +78,11 @@ fn rejects() {
     m[0] = b'X';
     assert_eq!(decode(&m), Err(Error::BadMagic));
 
-    let mut m = example();
-    m[4] = 1;
-    assert_eq!(decode(&m), Err(Error::UnsupportedVersion(1)));
+    for v in [0u8, 2] {
+        let mut m = example();
+        m[4] = v;
+        assert_eq!(decode(&m), Err(Error::UnsupportedVersion(v)));
+    }
 
     let mut m = example();
     m[5] |= 0x80;

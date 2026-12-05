@@ -1,0 +1,20 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "dedup-format"
+version = "0.1.0"
+description = "deDUP: formato binario compatto per il trasferimento di dati strutturati, con deduplica di chiavi, forme e valori"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Da definire" }
+classifiers = [
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Typing :: Typed",
+]
+
+[tool.maturin]
+module-name = "dedup"
+features = ["pyo3/extension-module"]

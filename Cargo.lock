@@ -106,7 +106,7 @@ dependencies = [
 
 [[package]]
 name = "dedup"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -120,14 +120,14 @@ dependencies = [
 
 [[package]]
 name = "dedup-c"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "dedup",
 ]
 
 [[package]]
 name = "dedup-node"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "dedup",
  "napi",
@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-python"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "dedup",
  "pyo3",
@@ -145,7 +145,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-wasm"
-version = "0.0.1"
+version = "0.1.0"
 dependencies = [
  "dedup",
  "js-sys",

@@ -59,7 +59,7 @@ pub enum Error {
 }
 
 pub const MAGIC: [u8; 4] = *b"DDUP";
-pub const VERSION: u8 = 0;
+pub const VERSION: u8 = 1;
 
 // Flag dell'header (SPEC §4.1).
 pub const F_SHAPES: u8 = 0x01;
