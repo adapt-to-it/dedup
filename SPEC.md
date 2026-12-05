@@ -71,7 +71,7 @@ Note di mappatura per i linguaggi:
 | magic | 4 byte | `DDUP` (`0x44 0x44 0x55 0x50`) |
 | versione | 1 byte | `0x00` per la v0 |
 | flag | 1 byte | vedi sotto |
-| lunghezza legenda globale | varint | byte della sezione legenda; `0` = nessuna legenda |
+| lunghezza legenda globale | varint | byte della sezione legenda (di §5, o impacchettata con il flag 6); `0` = nessuna legenda |
 
 Bit dei flag:
 
@@ -83,7 +83,8 @@ Bit dei flag:
 | 3 | livello 4: dati di blocco in colonne con codifica a entropia (§7.1) |
 | 4 | indice blocchi + trailer presenti |
 | 5 | checksum CRC32C per blocco presente |
-| 6–7 | riservati, devono essere `0` |
+| 6 | la legenda globale è nella forma impacchettata (§5.7) |
+| 7 | riservato, deve essere `0` |
 
 Un decoder v0 che trova un bit riservato a `1` deve rifiutare il messaggio. I bit 0–2 sono informativi: il decoder accetta i tag corrispondenti anche se il bit è a `0`. Lunghezza legenda `0` = tutte le sezioni vuote, nessun byte di legenda.
 
@@ -129,6 +130,16 @@ Il decoder non dipende dall'ordine.
 
 ### 5.6 Ripetizione della legenda globale (canali con perdite)
 Un blocco può contenere una copia integrale della legenda globale (flag di blocco, §7). Serve a chi si collega a metà flusso o ha perso l'inizio. Sui canali affidabili non si usa.
+
+### 5.7 Legenda impacchettata *[PROVVISORIO]*
+Una legenda (globale, copia o Δ) può stare in forma *impacchettata*; lo dicono il flag 6 dell'header per la globale e il flag 2 del blocco per copia e Δ. La lunghezza che la precede conta i byte impacchettati.
+
+La forma impacchettata è fatta di due flussi nel formato di §7.1 (lunghezza originale · modo `0–3` · corpo), con una storia LZ propria che parte vuota e comprende entrambi:
+
+1. **testo**: i byte di tutte le chiavi (§5.1) e poi di tutti i token (§5.4), concatenati senza separatori;
+2. **struttura**: la legenda di §5 senza quei byte. Restano i conteggi, la lunghezza di ogni chiave e di ogni token, le forme e i valori.
+
+Il decoder legge la struttura come una legenda di §5 e prende i byte di ogni chiave e di ogni token dal flusso di testo, nell'ordine. Rifiuta byte non consumati nei due flussi o dopo di essi. L'encoder sceglie la forma più corta (non normativo); il prototipo impacchetta solo con il livello 4.
 
 ---
 
@@ -206,7 +217,7 @@ Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco conti
 
 | Campo | Contenuto |
 |---|---|
-| flag blocco | 1 byte: bit 0 = contiene copia della legenda globale; bit 1 = contiene Δlegenda |
+| flag blocco | 1 byte: bit 0 = contiene copia della legenda globale; bit 1 = contiene Δlegenda; bit 2 = copia e Δlegenda sono impacchettate (§5.7) |
 | [copia legenda globale] | se bit 0 |
 | [lunghezza Δlegenda + Δlegenda] | se bit 1 |
 | numero di valori radice | varint |
@@ -215,14 +226,14 @@ Il contenuto del messaggio è una **sequenza di valori radice**. Un blocco conti
 | [CRC32C] | 4 byte, se il flag di header bit 5 è attivo |
 
 - I blocchi si susseguono fino alla fine del messaggio, oppure fino all'offset dell'indice se il flag 4 è attivo.
-- La copia della legenda globale e la Δlegenda sono precedute dalla loro lunghezza in byte (varint) e hanno la struttura di §5.
+- La copia della legenda globale e la Δlegenda sono precedute dalla loro lunghezza in byte (varint) e hanno la struttura di §5, oppure quella impacchettata di §5.7 se il bit 2 è attivo.
 - Il CRC32C (little-endian) copre tutti i byte del blocco dal flag di blocco all'ultimo byte di dati.
 
 Un singolo valore radice molto grande (per esempio una `list` enorme) va spezzato dall'encoder in più valori radice: è una scelta dell'applicazione, non del formato.
 
 ### 7.1 Livello 4: colonne ed entropia *[PROVVISORIO]*
 
-Con il bit 3 dell'header attivo, il campo **dati** di ogni blocco è in forma *impacchettata*; "lunghezza dati" e CRC si riferiscono ai byte impacchettati. Spacchettando si ottengono esattamente i byte dei dati di §6, che si decodificano come sempre. Legenda, header, indice e trailer non cambiano.
+Con il bit 3 dell'header attivo, il campo **dati** di ogni blocco è in forma *impacchettata*; "lunghezza dati" e CRC si riferiscono ai byte impacchettati. Spacchettando si ottengono esattamente i byte dei dati di §6, che si decodificano come sempre. Header, indice e trailer non cambiano; la legenda può usare gli stessi flussi (§5.7).
 
 **Colonne.** I byte dei dati si ripartiscono in flussi percorrendo la grammatica di §6:
 - il flusso `0` riceve tutto ciò che non sta dentro un campo di un oggetto con forma;
@@ -259,7 +270,7 @@ Senza unione i flussi fisici sono i flussi logici, nello stesso ordine. Con l'un
 | Modo | Corpo |
 |---|---|
 | `0` grezzo | i byte così come sono |
-| `1` Huffman | `n` simboli (varint, 1–256) · `n` coppie *(simbolo, lunghezza del codice 1–12)* · lunghezza in byte del flusso di bit (varint) · bit |
+| `1` Huffman | tabella delle lunghezze (vedi *Tabella Huffman*) · lunghezza in byte del flusso di bit (varint) · bit |
 | `2` costante | 1 byte, ripetuto per la lunghezza originale |
 | `3` LZ | numero di sequenze (varint) · 4 sotto-flussi nel formato di questa tabella, solo modi `0–2`: *letterali*, *codici L*, *codici M*, *codici C* · bit extra (vedi *Modo LZ*) |
 
@@ -274,6 +285,15 @@ Corpo del modo `3`: numero di sequenze (varint) · sotto-flussi *letterali*, *co
 *Distanze ripetute.* Ogni flusso in modo LZ parte con `rep = [1, 4, 8]`. Il codice `C` vale: `0`, `1`, `2` → `D = rep[C]`, e quel valore si sposta in testa a `rep`; `C ≥ 3` → `D = C − 2`, inserito in testa a `rep` (l'ultimo esce).
 
 Il decoder rifiuta una distanza oltre i byte di storia già prodotti, sotto-flussi non consumati del tutto e un totale diverso dalla lunghezza originale. Come trovare i match è una scelta dell'encoder.
+
+**Tabella Huffman.** Inizia con un varint `n`:
+
+| `n` | Tabella |
+|---|---|
+| `1–256` | *coppie*: `n` coppie *(simbolo, lunghezza del codice 1–12)*, 2 byte ciascuna, simboli distinti |
+| `0` | *intervallo*: `lo`, `hi` (1 byte ciascuno, `lo ≤ hi`), poi `⌈(hi − lo + 1)/2⌉` byte con un nibble per ogni simbolo da `lo` a `hi`: lunghezza del codice `1–12`, `0` = simbolo assente. Il simbolo `lo + i` sta nel byte `i div 2`, nibble basso se `i` è pari |
+
+Nella forma a intervallo `lo` e `hi` hanno lunghezza non nulla, i nibble `13–15` sono errati e il nibble di riempimento dell'ultimo byte è `0`. Le due forme descrivono lo stesso codice; l'encoder sceglie la più corta (non normativo). In entrambe il decoder rifiuta lunghezze che violano la disuguaglianza di Kraft.
 
 **Huffman canonico.** I codici si assegnano ordinando i simboli per (lunghezza, valore del byte) crescenti, a partire dal codice `0`, come in deflate. Bit scritti dal più significativo, ultimo byte completato con zeri. Lunghezza massima del codice 12 bit. Un flusso con un solo simbolo usa il modo `2`.
 

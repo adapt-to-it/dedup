@@ -8,7 +8,7 @@ use crate::wire::{dec_float_value, Reader};
 pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], scope: &Scope) -> Result<Vec<Value>, Error> {
     let (sink, count) = open(packed)?;
     let mut w = Walker::new(sink, shape_lens);
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(w.cap(0, roots));
     for _ in 0..roots {
         out.push(w.build(0, 0, scope)?);
     }
@@ -61,6 +61,12 @@ impl Walker<'_, UnpackSink> {
         } else {
             self.sink.map.get(stream).copied().ok_or(Error::BadBlock)
         }
+    }
+
+    /// Capacità per `n` elementi letti dal flusso logico `stream`: ognuno ne consuma almeno un byte.
+    fn cap(&self, stream: usize, n: u64) -> usize {
+        let left = self.phys(stream).ok().and_then(|p| self.sink.streams.get(p)).map_or(0, |s| s.len());
+        usize::try_from(n).map_or(left, |n| n.min(left))
     }
 
     /// Valore con tutta la codifica nel flusso: `value_at` legge dalla parte ancora da leggere.
@@ -123,7 +129,7 @@ impl Walker<'_, UnpackSink> {
         match ty {
             0x7 => {
                 let n = self.param(stream, low, false)?;
-                let mut items = Vec::new();
+                let mut items = Vec::with_capacity(self.cap(stream, n));
                 for _ in 0..n {
                     items.push(self.build(stream, depth + 1, scope)?);
                 }
@@ -131,7 +137,7 @@ impl Walker<'_, UnpackSink> {
             }
             0x8 => {
                 let n = self.param(stream, low, false)?;
-                let mut pairs = Vec::new();
+                let mut pairs = Vec::with_capacity(self.cap(stream, n));
                 for _ in 0..n {
                     let k = self.varint(stream, false)?;
                     let key = scope.get_key(k)?.to_owned();

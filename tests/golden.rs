@@ -83,7 +83,7 @@ fn rejects() {
     assert_eq!(decode(&m), Err(Error::UnsupportedVersion(1)));
 
     let mut m = example();
-    m[5] |= 0x40;
+    m[5] |= 0x80;
     assert_eq!(decode(&m), Err(Error::ReservedFlag));
 
     let m = example();

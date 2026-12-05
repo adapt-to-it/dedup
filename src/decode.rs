@@ -1,6 +1,7 @@
 //! Decoder (SPEC §4–§8).
 use crate::value::{
-    Date, Decimal, Error, Legend, Value, B_DELTA, B_LEGEND_COPY, F_CRC, F_ENTROPY, F_INDEX, F_RESERVED,
+    Date, Decimal, Error, Legend, Value, B_DELTA, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX,
+    F_LEGEND_PACKED, F_RESERVED,
     MAGIC, T_BYTES, T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE,
     T_STR, T_TSTR, T_UINT, VERSION,
 };
@@ -54,8 +55,7 @@ fn header(bytes: &[u8]) -> Result<(u8, Legend, usize), Error> {
     if flags & F_RESERVED != 0 {
         return Err(Error::ReservedFlag);
     }
-    let n = r.varint()?;
-    let global = legend_bytes(take64(&mut r, n)?)?;
+    let global = legend_field(&mut r, flags & F_LEGEND_PACKED != 0)?;
     Ok((flags, global, r.pos))
 }
 
@@ -97,13 +97,12 @@ fn index_entry(bytes: &[u8], at: usize, block: u64) -> Result<Option<u64>, Error
 fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Vec<Value>, Error> {
     let start = r.pos;
     let flags = r.u8()?;
+    let packed = flags & B_LEGEND_PACKED != 0;
     if flags & B_LEGEND_COPY != 0 {
-        let n = r.varint()?;
-        *global = legend_bytes(take64(r, n)?)?;
+        *global = legend_field(r, packed)?;
     }
     let delta = if flags & B_DELTA != 0 {
-        let n = r.varint()?;
-        Some(legend_bytes(take64(r, n)?)?)
+        Some(legend_field(r, packed)?)
     } else {
         None
     };
@@ -339,20 +338,41 @@ fn read_scale(r: &mut Reader) -> Result<u32, Error> {
     u32::try_from(r.varint()?).map_err(|_| Error::BadVarint)
 }
 
+/// Campo legenda (§4.1, §7): lunghezza e byte. `packed` = forma impacchettata (§5.7):
+/// due flussi, il testo di chiavi e token e il resto della legenda.
+fn legend_field(r: &mut Reader, packed: bool) -> Result<Legend, Error> {
+    let n = r.varint()?;
+    let body = take64(r, n)?;
+    if !packed {
+        return legend_bytes(body);
+    }
+    let mut pr = Reader::new(body);
+    let mut hist = Vec::new();
+    let text = crate::huffman::read_stream(&mut pr, &mut hist)?;
+    let structure = crate::huffman::read_stream(&mut pr, &mut hist)?;
+    let (mut tr, mut sr) = (Reader::new(&hist[text]), Reader::new(&hist[structure]));
+    let legend = read_legend(&mut sr, Some(&mut tr))?;
+    if pr.remaining() + tr.remaining() + sr.remaining() != 0 {
+        return Err(Error::BadBlock);
+    }
+    Ok(legend)
+}
+
 /// Legenda (§5): quattro sezioni in ordine. Lunghezza 0 = legenda vuota.
 fn legend_bytes(s: &[u8]) -> Result<Legend, Error> {
     if s.is_empty() {
         return Ok(Legend::default());
     }
-    read_legend(&mut Reader::new(s))
+    read_legend(&mut Reader::new(s), None)
 }
 
-fn read_legend(r: &mut Reader) -> Result<Legend, Error> {
+/// Con `text`, i byte di chiavi e token si leggono da lì invece che da `r`.
+fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Result<Legend, Error> {
     let nk = r.varint()?;
     let mut keys = Vec::with_capacity(cap(nk, r));
     for _ in 0..nk {
         let n = r.varint()?;
-        let b = take64(r, n)?;
+        let b = take64(text.as_deref_mut().unwrap_or(r), n)?;
         keys.push(String::from_utf8(b.to_vec()).map_err(|_| Error::BadUtf8)?);
     }
     let ns = r.varint()?;
@@ -381,7 +401,7 @@ fn read_legend(r: &mut Reader) -> Result<Legend, Error> {
     let mut tokens = Vec::with_capacity(cap(nt, r));
     for _ in 0..nt {
         let n = r.varint()?;
-        tokens.push(take64(r, n)?.to_vec());
+        tokens.push(take64(text.as_deref_mut().unwrap_or(r), n)?.to_vec());
     }
     Ok(Legend { keys, shapes, values, tokens })
 }

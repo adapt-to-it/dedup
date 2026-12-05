@@ -1,6 +1,6 @@
 //! Livello 4 (SPEC §7.1): dati di blocco in colonne, ogni colonna codificata con `huffman`.
 //! I numeri (int, date UTC, float) seguono le regole di delta e piani di byte.
-use crate::huffman::{put_stream, read_stream};
+use crate::huffman::{put_stream, read_stream, total_len};
 use crate::value::{Error, PARAM_EXT};
 use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
 
@@ -537,7 +537,8 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
 
 /// Inverso di `pack`: restituisce esattamente i byte originali dei dati.
 pub fn unpack(packed: &[u8], roots: u64, shape_lens: &[usize]) -> Result<Vec<u8>, Error> {
-    let (sink, count) = open(packed)?;
+    let (mut sink, count) = open(packed)?;
+    sink.out.reserve(packed.len() * 3);
     let mut w = Walker::new(sink, shape_lens);
     w.roots(roots)?;
     check_consumed(&w, count)?;
@@ -581,15 +582,16 @@ fn open(packed: &[u8]) -> Result<(UnpackSink, usize), Error> {
     } else {
         count
     };
-    let mut streams = Vec::new();
-    let mut hist = Vec::new();
+    let rest = &packed[packed.len() - r.remaining()..];
+    let mut streams = Vec::with_capacity(physical.min(rest.len()));
+    let mut hist = Vec::with_capacity(total_len(rest, physical).unwrap_or(0));
     for _ in 0..physical {
         streams.push(read_stream(&mut r, &mut hist)?);
     }
     if r.remaining() != 0 {
         return Err(Error::BadBlock);
     }
-    Ok((UnpackSink { hist, streams, map, out: Vec::with_capacity(packed.len() * 3) }, count))
+    Ok((UnpackSink { hist, streams, map, out: Vec::new() }, count))
 }
 
 #[cfg(test)]

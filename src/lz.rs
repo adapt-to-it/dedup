@@ -326,6 +326,7 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
 }
 
 /// Valore → (codice, numero di bit extra, bit extra), §7.1 *Codici con bit extra*.
+#[inline(always)]
 fn code_of(v: u64) -> (u8, u32, u64) {
     if v < 16 {
         return (v as u8, 0, 0);
@@ -335,6 +336,7 @@ fn code_of(v: u64) -> (u8, u32, u64) {
     ((16 + 2 * (n - 4) + t as u32) as u8, n - 1, v & ((1u64 << (n - 1)) - 1))
 }
 
+#[inline(always)]
 fn put_code(codes: &mut Vec<u8>, extra: &mut BitWriter, v: u64) {
     let (c, n, x) = code_of(v);
     codes.push(c);
@@ -365,31 +367,46 @@ fn to_usize(v: u64) -> Result<usize, Error> {
 /// Bit extra, dal meno significativo.
 #[derive(Default)]
 struct BitWriter {
+    /// validi i primi `len` byte; oltre c'è spazio già allocato per le scritture a 8 byte
     out: Vec<u8>,
+    len: usize,
     acc: u64,
+    /// bit in `acc`: meno di 8 fra una `put` e l'altra
     n: u32,
 }
 
 impl BitWriter {
-    fn put(&mut self, mut v: u64, mut n: u32) {
-        while n > 0 {
-            let take = n.min(32);
-            self.acc |= (v & ((1u64 << take) - 1)) << self.n;
-            self.n += take;
-            v = if take == 64 { 0 } else { v >> take };
-            n -= take;
-            while self.n >= 8 {
-                self.out.push(self.acc as u8);
-                self.acc >>= 8;
-                self.n -= 8;
-            }
+    #[inline]
+    fn put(&mut self, v: u64, n: u32) {
+        if n == 0 {
+            return;
         }
+        if n > 56 {
+            return self.put_wide(v, n);
+        }
+        self.acc |= (v & ((1u64 << n) - 1)) << self.n;
+        self.n += n;
+        if self.out.len() < self.len + 8 {
+            self.out.resize(self.out.len() * 2 + 64, 0);
+        }
+        // tutto `acc` in una scrittura: i byte interi avanzano `len`, quello parziale resta in `acc`
+        self.out[self.len..self.len + 8].copy_from_slice(&self.acc.to_le_bytes());
+        let bytes = self.n >> 3;
+        self.len += bytes as usize;
+        self.acc >>= bytes * 8;
+        self.n &= 7;
+    }
+
+    /// Oltre 56 bit non stanno in `acc` insieme al resto: due scritture.
+    #[cold]
+    fn put_wide(&mut self, v: u64, n: u32) {
+        self.put(v & 0xFFFF_FFFF, 32);
+        self.put(v >> 32, n - 32);
     }
 
     fn finish(mut self) -> Vec<u8> {
-        if self.n > 0 {
-            self.out.push(self.acc as u8);
-        }
+        // l'ultima `put` ha già scritto anche il byte parziale
+        self.out.truncate(self.len + (self.n > 0) as usize);
         self.out
     }
 }

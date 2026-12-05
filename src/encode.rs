@@ -8,7 +8,8 @@ use ahash::AHashMap;
 
 use crate::tokens::{build_vocab, Part, Vocab};
 use crate::value::{
-    Date, Value, B_LEGEND_COPY, F_CRC, F_ENTROPY, F_INDEX, F_SHAPES, F_TOKENS, F_VALUES, MAGIC, T_BYTES,
+    Date, Value, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX, F_LEGEND_PACKED, F_SHAPES,
+    F_TOKENS, F_VALUES, MAGIC, T_BYTES,
     T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
     T_UINT, VERSION,
 };
@@ -326,7 +327,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         });
     }
 
-    let global = legend_body(&keys_s, &shape_defs, &ref_vals, &vocab.tokens);
+    let (global, packed) = legend_field(&keys_s, &shape_defs, &ref_vals, &vocab.tokens, opts.entropy);
 
     let mut flags = 0u8;
     if !shape_defs.is_empty() {
@@ -347,6 +348,9 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     if opts.entropy {
         flags |= F_ENTROPY;
     }
+    if packed {
+        flags |= F_LEGEND_PACKED;
+    }
     let shape_lens: Vec<usize> = shape_defs.iter().map(|d| d.len()).collect();
 
     // Stima della capacità: non è un limite.
@@ -355,7 +359,6 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     out.extend_from_slice(&MAGIC);
     out.push(VERSION);
     out.push(flags);
-    put_varint(&mut out, global.len() as u64);
     out.extend_from_slice(&global);
 
     let mut enc = Enc {
@@ -400,6 +403,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
             let piece = &data[at..at + nbytes];
             at += nbytes;
             let copy = j == 0 && opts.legend_copy_every > 0 && i > 0 && i % opts.legend_copy_every == 0;
+            let copy = if !copy { 0 } else if packed { B_LEGEND_COPY | B_LEGEND_PACKED } else { B_LEGEND_COPY };
             put_block(&mut out, &mut index, piece, nroots, copy, &global, &shape_lens, opts);
         }
     }
@@ -421,23 +425,23 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
 /// perché delta e piani possono allungare di poco i flussi rispetto ai dati di §6.
 const BLOCK_CAP: usize = if cfg!(test) { 4096 } else { crate::huffman::MAX_STREAM_LEN / 2 };
 
-/// Scrive un blocco (§7): copia opzionale della legenda, dati (impacchettati col livello 4), CRC.
+/// Scrive un blocco (§7): flag `copy`, copia della legenda se non sono zero (`global`, il campo
+/// con la sua lunghezza), dati (impacchettati col livello 4), CRC.
 #[allow(clippy::too_many_arguments)]
 fn put_block(
     out: &mut Vec<u8>,
     index: &mut Vec<(usize, usize)>,
     data: &[u8],
     nroots: usize,
-    copy: bool,
+    copy: u8,
     global: &[u8],
     shape_lens: &[usize],
     opts: &EncodeOptions,
 ) {
     let start = out.len();
     index.push((start, nroots));
-    out.push(if copy { B_LEGEND_COPY } else { 0 });
-    if copy {
-        put_varint(out, global.len() as u64);
+    out.push(copy);
+    if copy != 0 {
         out.extend_from_slice(global);
     }
     let packed;
@@ -511,7 +515,6 @@ impl Enc {
     }
 }
 
-/// Legenda (§5) in byte; vuota se non contiene nulla, e in quel caso la lunghezza è 0.
 /// Byte di stringhe distinte da cui si costruisce il vocabolario: oltre, si campiona.
 const VOCAB_SAMPLE_BYTES: usize = 256 * 1024;
 
@@ -526,7 +529,29 @@ fn sample_strings<'a>(strs: &[(&'a str, u32)], budget: usize) -> Vec<(&'a str, u
     strs.iter().step_by(k).map(|&(s, c)| (s, c.saturating_mul(k as u32))).collect()
 }
 
-fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String]) -> Vec<u8> {
+/// Campo legenda (§4.1, §7): lunghezza e byte, e se è nella forma impacchettata (§5.7).
+/// Con il livello 4 si sceglie la più corta fra la forma di §5 e quella impacchettata.
+fn legend_field(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String], entropy: bool) -> (Vec<u8>, bool) {
+    let raw = legend_body(keys, shapes, values, tokens, None);
+    let mut packed = Vec::new();
+    if entropy && !raw.is_empty() && raw.len() <= crate::huffman::MAX_STREAM_LEN {
+        let mut text = Vec::new();
+        let structure = legend_body(keys, shapes, values, tokens, Some(&mut text));
+        let mut lz = crate::lz::LzEncoder::with_size(raw.len());
+        crate::huffman::put_stream(&mut packed, &text, &mut lz);
+        crate::huffman::put_stream(&mut packed, &structure, &mut lz);
+    }
+    let is_packed = !packed.is_empty() && packed.len() < raw.len();
+    let body = if is_packed { &packed } else { &raw };
+    let mut out = Vec::with_capacity(body.len() + 5);
+    put_varint(&mut out, body.len() as u64);
+    out.extend_from_slice(body);
+    (out, is_packed)
+}
+
+/// Legenda (§5) in byte; vuota se non contiene nulla. Con `text`, i byte di chiavi e token
+/// vanno lì e nel risultato restano conteggi, lunghezze, forme e valori (§5.7).
+fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String], mut text: Option<&mut Vec<u8>>) -> Vec<u8> {
     if keys.is_empty() && shapes.is_empty() && values.is_empty() && tokens.is_empty() {
         return Vec::new();
     }
@@ -534,7 +559,7 @@ fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &
     put_varint(&mut out, keys.len() as u64);
     for k in keys {
         put_varint(&mut out, k.len() as u64);
-        out.extend_from_slice(k.as_bytes());
+        text.as_deref_mut().unwrap_or(&mut out).extend_from_slice(k.as_bytes());
     }
     put_varint(&mut out, shapes.len() as u64);
     for s in shapes {
@@ -550,7 +575,7 @@ fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &
     put_varint(&mut out, tokens.len() as u64);
     for t in tokens {
         put_varint(&mut out, t.len() as u64);
-        out.extend_from_slice(t.as_bytes());
+        text.as_deref_mut().unwrap_or(&mut out).extend_from_slice(t.as_bytes());
     }
     out
 }
@@ -881,6 +906,37 @@ mod tests {
         let at = u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap()) as usize;
         let nblocks = crate::wire::Reader::new(&bytes[at..]).varint().unwrap();
         assert!(nblocks > 1, "un solo blocco");
+    }
+
+    /// Livello 4: legenda impacchettata quando conviene (flag 6 dell'header, flag 2 del blocco
+    /// con la copia), in forma di §5 altrimenti; un campo danneggiato dà errore, non panico.
+    #[test]
+    fn l4_packs_the_legend() {
+        let legend_len = |bytes: &[u8]| crate::wire::Reader::new(&bytes[6..]).varint().unwrap();
+        let plain = EncodeOptions { value_refs: false, tokens: false, ..EncodeOptions::default() };
+        let l4 = EncodeOptions { entropy: true, block_roots: 1, legend_copy_every: 1, ..plain.clone() };
+        let row = |k: i64| Value::Map((0..200).map(|i| (format!("measurement_channel_{i}"), Value::Int(i * k))).collect());
+        let wide = vec![row(1), row(2), row(3)];
+        let bytes = encode(&wide, &l4);
+        let (n4, n) = (legend_len(&bytes), legend_len(&encode(&wide, &plain)));
+        assert!(bytes[5] & crate::value::F_LEGEND_PACKED != 0 && n4 < n / 2, "impacchettata {n4}, forma di §5 {n}");
+        assert!(crate::decode::decode(&bytes).expect("decodifica") == wide);
+        for cut in 6..6 + n4 as usize {
+            assert!(crate::decode::decode(&bytes[..cut]).is_err(), "troncato a {cut}");
+        }
+        for i in 5..8 + n4 as usize {
+            for bit in 0..8 {
+                let mut bad = bytes.clone();
+                bad[i] ^= 1 << bit;
+                let _ = crate::decode::decode(&bad);
+            }
+        }
+        // una legenda minuscola resta nella forma di §5: stessi byte, flag a zero
+        let small = vec![Value::Map(vec![("a".into(), Value::Int(1))])];
+        let bytes = encode(&small, &l4);
+        assert_eq!(legend_len(&bytes), legend_len(&encode(&small, &plain)));
+        assert_eq!(bytes[5] & crate::value::F_LEGEND_PACKED, 0);
+        assert!(crate::decode::decode(&bytes).expect("decodifica") == small);
     }
 
     fn check(roots: &[Value], opts: &EncodeOptions) {

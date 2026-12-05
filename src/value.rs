@@ -68,11 +68,15 @@ pub const F_TOKENS: u8 = 0x04;
 pub const F_ENTROPY: u8 = 0x08;
 pub const F_INDEX: u8 = 0x10;
 pub const F_CRC: u8 = 0x20;
-pub const F_RESERVED: u8 = 0xC0;
+/// Legenda globale nella forma impacchettata (SPEC §5.7).
+pub const F_LEGEND_PACKED: u8 = 0x40;
+pub const F_RESERVED: u8 = 0x80;
 
 // Flag di blocco (SPEC §7).
 pub const B_LEGEND_COPY: u8 = 0x01;
 pub const B_DELTA: u8 = 0x02;
+/// Le legende del blocco (copia e Δ) sono nella forma impacchettata (SPEC §5.7).
+pub const B_LEGEND_PACKED: u8 = 0x04;
 
 // Tipi del byte di tag (4 bit alti, SPEC §6).
 pub const T_CONST: u8 = 0x0;

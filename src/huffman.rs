@@ -58,11 +58,13 @@ pub(crate) struct Plan {
     lens: [u8; 256],
     nsym: usize,
     nb: usize,
+    /// tabella a intervallo `(lo, hi)` invece che a coppie
+    range: Option<(u8, u8)>,
 }
 
 pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     let v = varint_len(raw.len() as u64);
-    let mut p = Plan { total: v + 1, mode: 0, lens: [0; 256], nsym: 0, nb: 0 };
+    let mut p = Plan { total: v + 1, mode: 0, lens: [0; 256], nsym: 0, nb: 0, range: None };
     if raw.is_empty() {
         return p;
     }
@@ -76,8 +78,14 @@ pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     let lens = code_lengths(&freq);
     let nbits: u64 = (0..256).map(|s| freq[s] * lens[s] as u64).sum();
     let nb = nbits.div_ceil(8) as usize;
-    let body = varint_len(nsym as u64) + 2 * nsym + varint_len(nb as u64) + nb;
+    // tabella: la più corta fra coppie e intervallo (un nibble per simbolo fra `lo` e `hi`)
+    let lo = freq.iter().position(|&f| f > 0).unwrap();
+    let hi = freq.iter().rposition(|&f| f > 0).unwrap();
+    let pairs = varint_len(nsym as u64) + 2 * nsym;
+    let range = 3 + (hi - lo + 2) / 2;
+    let body = pairs.min(range) + varint_len(nb as u64) + nb;
     if body < raw.len() {
+        p.range = (range < pairs).then_some((lo as u8, hi as u8));
         p.mode = 1;
         p.total = v + 1 + body;
         p.lens = lens;
@@ -121,10 +129,17 @@ pub(crate) fn write_basic(out: &mut Vec<u8>, raw: &[u8], p: &Plan) {
         tab[sym as usize] = c << 4 | len as u32;
     }
     out.push(1);
-    put_varint(out, p.nsym as u64);
-    for &(len, sym) in &syms {
-        out.push(sym);
-        out.push(len);
+    if let Some((lo, hi)) = p.range {
+        out.extend_from_slice(&[0, lo, hi]);
+        for c in lens[lo as usize..=hi as usize].chunks(2) {
+            out.push(c[0] | c.get(1).map_or(0, |&l| l << 4));
+        }
+    } else {
+        put_varint(out, p.nsym as u64);
+        for &(len, sym) in &syms {
+            out.push(sym);
+            out.push(len);
+        }
     }
     put_varint(out, p.nb as u64);
 
@@ -173,7 +188,7 @@ pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<std::ops::Range
     let start = hist.len();
     match r.u8()? {
         3 => crate::lz::read_body(r, len, hist)?,
-        m => hist.extend_from_slice(&read_mode(r, m, len)?),
+        m => read_mode(r, m, len, hist)?,
     }
     Ok(start..hist.len())
 }
@@ -190,7 +205,9 @@ pub fn read_basic_max(r: &mut Reader, max: usize) -> Result<Vec<u8>, Error> {
         return Err(Error::BadBlock);
     }
     let m = r.u8()?;
-    read_mode(r, m, len)
+    let mut out = Vec::new();
+    read_mode(r, m, len, &mut out)?;
+    Ok(out)
 }
 
 fn read_len(r: &mut Reader) -> Result<usize, Error> {
@@ -201,16 +218,56 @@ fn read_len(r: &mut Reader) -> Result<usize, Error> {
     Ok(len)
 }
 
-fn read_mode(r: &mut Reader, mode: u8, len: usize) -> Result<Vec<u8>, Error> {
+/// Aggiunge a `out` i `len` byte di un corpo nei modi 0–2.
+fn read_mode(r: &mut Reader, mode: u8, len: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     match mode {
-        0 => Ok(r.take(len)?.to_vec()),
-        1 => read_huffman(r, len),
+        0 => out.extend_from_slice(r.take(len)?),
+        1 => return read_huffman(r, len, out),
         2 => {
             let b = r.u8()?;
-            Ok(vec![b; len])
+            out.resize(out.len() + len, b);
         }
-        _ => Err(Error::BadBlock),
+        _ => return Err(Error::BadBlock),
     }
+    Ok(())
+}
+
+/// Somma delle lunghezze dichiarate dagli `n` flussi (modi 0–3) all'inizio di `data`, senza decodificarli:
+/// serve a riservare la storia del blocco in una volta. Non valida: `None` se la struttura non torna.
+pub fn total_len(data: &[u8], n: usize) -> Option<usize> {
+    fn skip(r: &mut Reader, lz: bool) -> Option<usize> {
+        let len = read_len(r).ok()?;
+        let n = |r: &mut Reader| usize::try_from(r.varint().ok()?).ok();
+        match r.u8().ok()? {
+            0 => drop(r.take(len).ok()?),
+            1 => {
+                let table = match n(r)? {
+                    0 => (r.u8().ok()? as usize, r.u8().ok()? as usize),
+                    k => (0, k.checked_mul(4)?.checked_sub(2)?),
+                };
+                r.take((table.1.checked_sub(table.0)? + 2) / 2).ok()?;
+                let bits = n(r)?;
+                r.take(bits).ok()?;
+            }
+            2 => drop(r.u8().ok()?),
+            3 if lz => {
+                r.varint().ok()?;
+                for _ in 0..4 {
+                    skip(r, false)?;
+                }
+                let extra = n(r)?;
+                r.take(extra).ok()?;
+            }
+            _ => return None,
+        }
+        Some(len)
+    }
+    let mut r = Reader::new(data);
+    let mut total = 0usize;
+    for _ in 0..n {
+        total = total.checked_add(skip(&mut r, true)?)?;
+    }
+    (total <= MAX_STREAM_LEN).then_some(total)
 }
 
 /// Lunghezze di codice per le frequenze, con limite `MAX_CODE_LEN`:
@@ -289,39 +346,66 @@ fn canonical_codes(syms: &[(u8, u8)]) -> Vec<u32> {
     codes
 }
 
-/// Corpo in modo 1: simboli, lunghezza del flusso di bit, bit.
-fn read_huffman(r: &mut Reader, len: usize) -> Result<Vec<u8>, Error> {
+/// Lunghezze di codice di un corpo in modo 1, nelle due forme della tabella (SPEC §7.1).
+fn read_lengths(r: &mut Reader) -> Result<[u8; 256], Error> {
+    let mut lens = [0u8; 256];
     let n = r.varint()?;
-    if n == 0 || n > 256 {
-        return Err(Error::BadBlock);
-    }
-    let mut syms: Vec<(u8, u8)> = Vec::with_capacity(n as usize);
-    let mut seen = [false; 256];
-    let mut kraft: u32 = 0;
-    for _ in 0..n {
-        let sym = r.u8()?;
-        let l = r.u8()?;
-        if l == 0 || l > MAX_CODE_LEN || seen[sym as usize] {
+    if n == 0 {
+        // intervallo: un nibble per simbolo fra `lo` e `hi`, 0 = assente
+        let (lo, hi) = (r.u8()? as usize, r.u8()? as usize);
+        if lo > hi {
             return Err(Error::BadBlock);
         }
-        seen[sym as usize] = true;
-        kraft += 1u32 << (MAX_CODE_LEN - l);
-        syms.push((l, sym));
+        let nib = r.take((hi - lo + 2) / 2)?;
+        for (i, l) in lens[lo..=hi].iter_mut().enumerate() {
+            *l = (nib[i / 2] >> (4 * (i & 1))) & 15;
+        }
+        // estremi presenti, nibble di riempimento a zero
+        let pad = (hi - lo) % 2 == 0 && nib[nib.len() - 1] >> 4 != 0;
+        if lens[lo] == 0 || lens[hi] == 0 || pad || lens[lo..=hi].iter().any(|&l| l > MAX_CODE_LEN) {
+            return Err(Error::BadBlock);
+        }
+    } else {
+        if n > 256 {
+            return Err(Error::BadBlock);
+        }
+        for _ in 0..n {
+            let sym = r.u8()? as usize;
+            let l = r.u8()?;
+            if l == 0 || l > MAX_CODE_LEN || lens[sym] != 0 {
+                return Err(Error::BadBlock);
+            }
+            lens[sym] = l;
+        }
     }
-    if kraft > 1u32 << MAX_CODE_LEN {
+    Ok(lens)
+}
+
+/// Corpo in modo 1: tabella, lunghezza del flusso di bit, bit. Aggiunge `len` byte a `out`.
+fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Error> {
+    let lens = read_lengths(r)?;
+    let mut count = [0usize; MAX_CODE_LEN as usize + 1];
+    for &l in &lens {
+        count[l as usize] += 1;
+    }
+    let kraft: usize = (1..count.len()).map(|l| count[l] << (MAX_CODE_LEN as usize - l)).sum();
+    if kraft > 1 << MAX_CODE_LEN {
         return Err(Error::BadBlock);
     }
-    syms.sort_unstable();
-    let codes = canonical_codes(&syms);
+    let maxl = (1..count.len()).rev().find(|&l| count[l] > 0).unwrap() as u32;
 
-    // tabella indicizzata dai 12 bit successivi: (simbolo, lunghezza), lunghezza 0 = nessun codice
-    let mut table = vec![(0u8, 0u8); 1usize << MAX_CODE_LEN];
-    for (&(l, sym), &c) in syms.iter().zip(&codes) {
-        let shift = MAX_CODE_LEN - l;
-        let start = (c as usize) << shift;
-        let end = start + (1usize << shift);
-        for e in &mut table[start..end] {
-            *e = (sym, l);
+    // Tabella indicizzata dai `maxl` bit successivi: simbolo << 8 | lunghezza, 0 = nessun codice.
+    // I codici canonici crescono per (lunghezza, simbolo): `at[l]` è la prossima voce della lunghezza `l`.
+    let mut at = [0usize; MAX_CODE_LEN as usize + 1];
+    for l in 1..maxl as usize {
+        at[l + 1] = at[l] + (count[l] << (maxl as usize - l));
+    }
+    let mut table = [0u16; 1 << MAX_CODE_LEN];
+    for (sym, &l) in lens.iter().enumerate() {
+        if l > 0 {
+            let span = 1usize << (maxl - l as u32);
+            table[at[l as usize]..at[l as usize] + span].fill((sym as u16) << 8 | l as u16);
+            at[l as usize] += span;
         }
     }
 
@@ -331,38 +415,66 @@ fn read_huffman(r: &mut Reader, len: usize) -> Result<Vec<u8>, Error> {
     if len > n_bytes * 8 {
         return Err(Error::Eof);
     }
+    let start = out.len();
+    out.resize(start + len, 0);
+    let res = decode_bits(&table, maxl, bits, &mut out[start..]);
+    if res.is_err() {
+        out.truncate(start);
+    }
+    res
+}
 
-    let mut out = Vec::with_capacity(len);
-    let mut acc: u64 = 0;
-    let mut nbits: u32 = 0;
-    let mut pos = 0usize;
-    let mask = (1usize << MAX_CODE_LEN) - 1;
-    for _ in 0..len {
-        while nbits < MAX_CODE_LEN as u32 && pos < bits.len() {
-            acc = (acc << 8) | bits[pos] as u64;
+/// Riempie `dst` con i simboli letti da `bits` (dal bit più significativo).
+/// `acc` tiene i prossimi bit allineati in alto; `nbits` conta quelli dei byte già presi da `bits`.
+fn decode_bits(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32, bits: &[u8], dst: &mut [u8]) -> Result<(), Error> {
+    const MASK: usize = (1 << MAX_CODE_LEN) - 1;
+    let shift = 64 - maxl;
+    let (mut acc, mut nbits, mut pos) = (0u64, 0u32, 0usize);
+    let mut i = 0usize;
+    // Tratto veloce: una ricarica di 8 byte lascia almeno 56 bit, quattro codici ne usano al più 48.
+    while dst.len() - i >= 4 && bits.len() - pos >= 8 {
+        let w = u64::from_be_bytes(bits[pos..pos + 8].try_into().unwrap());
+        acc |= w >> nbits;
+        pos += ((63 - nbits) >> 3) as usize;
+        nbits |= 56;
+        let mut min = u32::MAX;
+        for d in &mut dst[i..i + 4] {
+            let e = table[(acc >> shift) as usize & MASK];
+            let l = (e & 0xFF) as u32;
+            min = min.min(l);
+            acc <<= l;
+            nbits -= l;
+            *d = (e >> 8) as u8;
+        }
+        if min == 0 {
+            return Err(Error::BadBlock);
+        }
+        i += 4;
+    }
+    // Coda: un byte alla volta, con i controlli di fine dati.
+    for d in &mut dst[i..] {
+        while nbits <= 56 && pos < bits.len() {
+            acc |= (bits[pos] as u64) << (56 - nbits);
             nbits += 8;
             pos += 1;
         }
-        let idx = if nbits >= MAX_CODE_LEN as u32 {
-            ((acc >> (nbits - MAX_CODE_LEN as u32)) as usize) & mask
-        } else {
-            ((acc << (MAX_CODE_LEN as u32 - nbits)) as usize) & mask
-        };
-        let (sym, l) = table[idx];
+        let e = table[(acc >> shift) as usize & MASK];
+        let l = (e & 0xFF) as u32;
         if l == 0 {
             return Err(Error::BadBlock);
         }
-        if l as u32 > nbits {
+        if l > nbits {
             return Err(Error::Eof);
         }
-        nbits -= l as u32;
-        out.push(sym);
+        acc <<= l;
+        nbits -= l;
+        *d = (e >> 8) as u8;
     }
     // i bit residui devono essere solo il padding dell'ultimo byte
     if nbits as usize + 8 * (bits.len() - pos) >= 8 {
         return Err(Error::BadBlock);
     }
-    Ok(out)
+    Ok(())
 }
 
 #[cfg(test)]
@@ -399,7 +511,145 @@ mod tests {
         let back = h[rg].to_vec();
         assert_eq!(r.remaining(), 0);
         assert_eq!(back, raw);
+        assert_eq!(total_len(&enc, 1), Some(raw.len()));
         enc
+    }
+
+    /// Decodifica di riferimento del modo 1: un simbolo per giro, tabella a 12 bit.
+    fn read_huffman_ref(r: &mut Reader, len: usize) -> Result<Vec<u8>, Error> {
+        let n = r.varint()?;
+        if n > 256 {
+            return Err(Error::BadBlock);
+        }
+        let mut syms: Vec<(u8, u8)> = Vec::new();
+        let mut seen = [false; 256];
+        let mut kraft: u32 = 0;
+        let mut add = |sym: u8, l: u8| {
+            if l == 0 || l > MAX_CODE_LEN || seen[sym as usize] {
+                return Err(Error::BadBlock);
+            }
+            seen[sym as usize] = true;
+            kraft += 1u32 << (MAX_CODE_LEN - l);
+            syms.push((l, sym));
+            Ok(())
+        };
+        if n == 0 {
+            // forma a intervallo: i nibble si espandono in coppie
+            let (lo, hi) = (r.u8()?, r.u8()?);
+            if lo > hi {
+                return Err(Error::BadBlock);
+            }
+            let nib = r.take((hi as usize - lo as usize) / 2 + 1)?;
+            let all: Vec<u8> = nib.iter().flat_map(|&b| [b & 15, b >> 4]).collect();
+            let span = hi as usize - lo as usize + 1;
+            if all[0] == 0 || all[span - 1] == 0 || all[span..].iter().any(|&l| l != 0) {
+                return Err(Error::BadBlock);
+            }
+            for (sym, &l) in (lo..=hi).zip(&all) {
+                if l != 0 {
+                    add(sym, l)?;
+                }
+            }
+        } else {
+            for _ in 0..n {
+                let (sym, l) = (r.u8()?, r.u8()?);
+                add(sym, l)?;
+            }
+        }
+        if kraft > 1u32 << MAX_CODE_LEN {
+            return Err(Error::BadBlock);
+        }
+        syms.sort_unstable();
+        let mut table = vec![(0u8, 0u8); 1usize << MAX_CODE_LEN];
+        for (&(l, sym), &c) in syms.iter().zip(&canonical_codes(&syms)) {
+            let shift = MAX_CODE_LEN - l;
+            table[(c as usize) << shift..((c as usize) + 1) << shift].fill((sym, l));
+        }
+        let n_bytes = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
+        let bits = r.take(n_bytes)?;
+        if len > n_bytes * 8 {
+            return Err(Error::Eof);
+        }
+        let mut out = Vec::new();
+        let (mut acc, mut nbits, mut pos) = (0u64, 0u32, 0usize);
+        let mask = (1usize << MAX_CODE_LEN) - 1;
+        for _ in 0..len {
+            while nbits < MAX_CODE_LEN as u32 && pos < bits.len() {
+                acc = (acc << 8) | bits[pos] as u64;
+                nbits += 8;
+                pos += 1;
+            }
+            let idx = if nbits >= MAX_CODE_LEN as u32 {
+                ((acc >> (nbits - MAX_CODE_LEN as u32)) as usize) & mask
+            } else {
+                ((acc << (MAX_CODE_LEN as u32 - nbits)) as usize) & mask
+            };
+            let (sym, l) = table[idx];
+            if l == 0 {
+                return Err(Error::BadBlock);
+            }
+            if l as u32 > nbits {
+                return Err(Error::Eof);
+            }
+            nbits -= l as u32;
+            out.push(sym);
+        }
+        if nbits as usize + 8 * (bits.len() - pos) >= 8 {
+            return Err(Error::BadBlock);
+        }
+        Ok(out)
+    }
+
+    /// Stesso esito del riferimento (byte, errore, byte consumati) su corpi validi e corrotti.
+    #[test]
+    fn huffman_decoder_equals_reference() {
+        let mut st = 0x1234_5678_9ABC_DEF1u64;
+        let (mut ok, mut bad) = (0, 0);
+        for round in 0..4000 {
+            let n = 2 + (xorshift(&mut st) % if round % 8 == 0 { 3000 } else { 60 }) as usize;
+            let spread = [2u64, 3, 7, 40, 256][(xorshift(&mut st) % 5) as usize];
+            let raw: Vec<u8> = (0..n)
+                .map(|_| {
+                    let x = xorshift(&mut st);
+                    if x & 7 != 0 { ((x >> 8) % spread.min(4)) as u8 } else { ((x >> 8) % spread) as u8 }
+                })
+                .collect();
+            let mut enc = Vec::new();
+            put_basic(&mut enc, &raw);
+            let head = varint_len(raw.len() as u64);
+            if enc[head] != 1 {
+                continue;
+            }
+            let mut body = enc[head + 1..].to_vec();
+            let mut len = raw.len();
+            // un giro su quattro resta valido; gli altri cambiano byte, coda o lunghezza
+            match round % 4 {
+                0 => {}
+                1 => {
+                    for _ in 0..1 + xorshift(&mut st) % 3 {
+                        let i = (xorshift(&mut st) % body.len() as u64) as usize;
+                        body[i] ^= 1 << (xorshift(&mut st) % 8);
+                    }
+                }
+                2 => body.truncate((xorshift(&mut st) % body.len() as u64) as usize),
+                _ => len = (len as u64 + xorshift(&mut st) % 20).saturating_sub(10) as usize,
+            }
+            let mut ra = Reader::new(&body);
+            let want = read_huffman_ref(&mut ra, len);
+            let mut rb = Reader::new(&body);
+            let mut out = vec![0xAA; 3];
+            let got = read_huffman(&mut rb, len, &mut out).map(|()| out[3..].to_vec());
+            assert_eq!(got, want, "giro {round}");
+            assert_eq!(&out[..3], [0xAA; 3]);
+            if want.is_ok() {
+                assert_eq!(ra.remaining(), rb.remaining());
+                ok += 1;
+            } else {
+                assert_eq!(out.len(), 3, "in errore `out` resta com'era");
+                bad += 1;
+            }
+        }
+        assert!(ok > 500 && bad > 500, "{ok} validi, {bad} rifiutati");
     }
 
 
@@ -533,6 +783,33 @@ fn huffman_lengths_ref(freq: &[u64; 256]) -> [u8; 256] {
         assert!(huffman_lengths(&freq).iter().any(|&l| l > MAX_CODE_LEN));
         assert!(code_lengths(&freq).iter().all(|&l| l <= MAX_CODE_LEN));
         roundtrip(&raw);
+    }
+
+    /// La tabella usa la forma più corta, e una tabella a intervallo malformata è rifiutata.
+    #[test]
+    fn table_forms() {
+        // simboli vicini: intervallo (0, lo, hi, nibble); simboli lontani: coppie
+        let basic = |raw: &[u8]| {
+            let mut enc = Vec::new();
+            put_basic(&mut enc, raw);
+            assert_eq!(read_basic(&mut Reader::new(&enc)).ok().as_deref(), Some(raw));
+            assert_eq!(total_len(&enc, 1), Some(raw.len()));
+            enc
+        };
+        let near: Vec<u8> = (0..400).map(|i| b"aaaabbcd"[i % 8]).collect();
+        assert_eq!(&basic(&near)[2..8], [1, 0, b'a', b'd', 0x21, 0x33]);
+        let far: Vec<u8> = (0..400).map(|i| [0u8, 0, 0, 255][i % 4]).collect();
+        assert_eq!(&basic(&far)[2..8], [1, 2, 0, 1, 255, 1]);
+
+        let lens = |t: &[u8]| read_lengths(&mut Reader::new(t)).map(|l| l[b'a' as usize..=b'd' as usize].to_vec());
+        assert_eq!(lens(&[0, b'a', b'd', 0x21, 0x33]), Ok(vec![1, 2, 3, 3]));
+        assert_eq!(lens(&[0, b'a', b'c', 0x21, 0x02]), Ok(vec![1, 2, 2, 0]));
+        assert_eq!(lens(&[0, b'd', b'a', 0x21, 0x33]), Err(Error::BadBlock), "lo > hi");
+        assert_eq!(lens(&[0, b'a', b'd', 0x20, 0x33]), Err(Error::BadBlock), "estremo basso assente");
+        assert_eq!(lens(&[0, b'a', b'd', 0x21, 0x03]), Err(Error::BadBlock), "estremo alto assente");
+        assert_eq!(lens(&[0, b'a', b'c', 0x21, 0x32]), Err(Error::BadBlock), "riempimento non zero");
+        assert_eq!(lens(&[0, b'a', b'd', 0xD1, 0x33]), Err(Error::BadBlock), "lunghezza oltre 12");
+        assert_eq!(lens(&[0, b'a', b'd', 0x21]), Err(Error::Eof));
     }
 
     #[test]
