@@ -483,7 +483,7 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
         logical.resize(count, Vec::new());
         logical
     };
-    let mut lz = crate::lz::LzEncoder::new();
+    let mut lz = crate::lz::LzEncoder::with_size(streams.iter().map(Vec::len).sum());
     for s in &streams {
         put_stream(&mut out, s, &mut lz);
     }

@@ -15,9 +15,14 @@ const SKIP_SHIFT: u32 = 5;
 
 pub const REP_INIT: [usize; 3] = [1, 4, 8];
 
-/// Bit della tabella di hash (4 byte → 17 bit).
-const HASH_BITS: u32 = 17;
-/// Candidati controllati per posizione nella catena.
+/// Bit dell'indice di riga, minimo e massimo: si sceglie in base ai byte del blocco.
+const MIN_ROW_BITS: u32 = 10;
+const MAX_ROW_BITS: u32 = 18;
+/// Byte di blocco sotto cui la tabella è densa (vedi `LzEncoder::with_size`).
+const DENSE_BELOW: usize = 4 << 20;
+/// Posizioni per riga (potenza di 2): le più recenti con lo stesso hash di riga.
+const ROW_LEN: usize = 16;
+/// Candidati con tag giusto controllati per posizione, al massimo.
 const MAX_CHAIN: usize = 8;
 /// Byte usati dall'hash delle catene: più lunghi = catene più corte e pertinenti.
 const HASH_LEN: usize = 6;
@@ -39,18 +44,33 @@ struct Cand {
 pub struct LzEncoder {
     /// Tutti i byte grezzi ricevuti nel blocco: storia ++ flusso corrente.
     buf: Vec<u8>,
-    /// Ultima posizione (pos + 1) per ogni hash, 0 = vuoto.
-    head: Vec<u32>,
-    /// Per ogni posizione, la precedente con lo stesso hash (pos + 1), 0 = nessuna.
-    chain: Vec<u32>,
+    /// Righe di `ROW_LEN` posizioni (pos + 1, 0 = vuoto), contigue in memoria come in zstd.
+    rows: Vec<u32>,
+    /// Tag di 8 bit dell'hash per ogni casella: scarta i candidati senza leggere `buf`.
+    tags: Vec<u8>,
+    /// Prossima casella da scrivere in ogni riga (buffer circolare).
+    next: Vec<u8>,
+    /// Bit dell'indice di riga di questo encoder.
+    row_bits: u32,
 }
 
 impl LzEncoder {
     pub fn new() -> Self {
+        Self::with_size(0)
+    }
+
+    /// Encoder per un blocco di circa `total` byte. Sotto `DENSE_BELOW` una casella ogni 2 byte;
+    /// oltre, una ogni 8: tabelle più piccole restano in cache, e sui blocchi grandi la perdita è nulla.
+    pub fn with_size(total: usize) -> Self {
+        let per_slot = if total < DENSE_BELOW { 2 } else { 8 };
+        let want = (total / (per_slot * ROW_LEN)).max(1).next_power_of_two().trailing_zeros();
+        let row_bits = want.clamp(MIN_ROW_BITS, MAX_ROW_BITS);
         LzEncoder {
-            buf: Vec::new(),
-            head: vec![0u32; 1 << HASH_BITS],
-            chain: Vec::new(),
+            buf: Vec::with_capacity(total),
+            rows: vec![0u32; ROW_LEN << row_bits],
+            tags: vec![0u8; ROW_LEN << row_bits],
+            next: vec![0u8; 1 << row_bits],
+            row_bits,
         }
     }
 
@@ -60,7 +80,6 @@ impl LzEncoder {
         let start = self.buf.len();
         self.buf.extend_from_slice(raw);
         let end = self.buf.len();
-        self.chain.resize(end, 0);
         if raw.len() < 8 {
             for p in start..end {
                 self.index(p);
@@ -144,17 +163,35 @@ impl LzEncoder {
             let len = match_len(&self.buf, pos - d, pos, end);
             offer(&mut best, len, k as u64);
         }
-        let mut cur = if pos + HASH_LEN <= end { self.head[hash(&self.buf, pos)] } else { 0 };
-        for _ in 0..MAX_CHAIN {
+        if pos + HASH_LEN > end {
+            return best;
+        }
+        let (row, tag) = hash(&self.buf, pos, self.row_bits);
+        let base = row * ROW_LEN;
+        let head = self.next[row] as usize;
+        let mut tried = 0;
+        // dalla casella più recente alla più vecchia
+        for k in 1..=ROW_LEN {
+            let slot = base + (head + ROW_LEN - k) % ROW_LEN;
+            let cur = self.rows[slot];
             if cur == 0 {
                 break;
             }
+            if self.tags[slot] != tag {
+                continue;
+            }
             let c = (cur - 1) as usize;
+            if c >= pos {
+                continue;
+            }
             let d = pos - c;
             if d > MAX_DIST {
                 break;
             }
-            // scarto rapido: un candidato migliore deve coincidere anche sul byte oltre il match attuale
+            tried += 1;
+            if tried > MAX_CHAIN {
+                break;
+            }
             let skip = match best {
                 Some(b) if b.len >= NICE => break,
                 // un candidato migliore deve coincidere anche sul byte oltre il match attuale
@@ -162,12 +199,10 @@ impl LzEncoder {
                 None => !same4(&self.buf, c, pos),
             };
             if skip {
-                cur = self.chain[c];
                 continue;
             }
             let len = match_len(&self.buf, c, pos, end);
             offer(&mut best, len, d as u64 + 2);
-            cur = self.chain[c];
         }
         best
     }
@@ -177,9 +212,11 @@ impl LzEncoder {
         if p + HASH_LEN > self.buf.len() {
             return;
         }
-        let h = hash(&self.buf, p);
-        self.chain[p] = self.head[h];
-        self.head[h] = p as u32 + 1;
+        let (row, tag) = hash(&self.buf, p, self.row_bits);
+        let k = self.next[row] as usize;
+        self.rows[row * ROW_LEN + k] = p as u32 + 1;
+        self.tags[row * ROW_LEN + k] = tag;
+        self.next[row] = ((k + 1) % ROW_LEN) as u8;
     }
 }
 
@@ -378,12 +415,13 @@ fn offer(best: &mut Option<Cand>, len: usize, code: u64) {
     }
 }
 
-/// Hash di 4 byte LE a `HASH_BITS` bit, a partire da `p`.
-fn hash(buf: &[u8], p: usize) -> usize {
+/// Hash di `HASH_LEN` byte a partire da `p`: indice di riga (`row_bits` bit alti) e tag (8 bit seguenti).
+fn hash(buf: &[u8], p: usize, row_bits: u32) -> (usize, u8) {
     // HASH_LEN byte letti come u64 (gli altri azzerati), moltiplicazione e bit alti
     let mut b = [0u8; 8];
     b[..HASH_LEN].copy_from_slice(&buf[p..p + HASH_LEN]);
-    (u64::from_le_bytes(b).wrapping_mul(0x9E37_79B1_85EB_CA87) >> (64 - HASH_BITS)) as usize
+    let h = u64::from_le_bytes(b).wrapping_mul(0x9E37_79B1_85EB_CA87);
+    ((h >> (64 - row_bits)) as usize, (h >> (56 - row_bits)) as u8)
 }
 
 /// Lunghezza del match tra `c` e `pos`, senza superare `end`. Confronta 8 byte alla volta.
