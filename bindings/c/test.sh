@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compila la libreria C, il test con -Wall -Werror contro dedup.h, ed esegue il test.
+# Build the C library, build the test with -Wall -Werror against dedup.h, and run it.
 set -e
 cd "$(dirname "$0")/../.."
 cargo build -q --release -p dedup-c

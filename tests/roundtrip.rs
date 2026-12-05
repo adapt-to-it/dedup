@@ -1,19 +1,19 @@
-//! Encoder: dati → byte → dati identici, con varie opzioni.
+//! Encoder: data → bytes → identical data, with various options.
 use dedup::{decode, decode_block, encode, Date, Decimal, EncodeOptions, Error, Value};
 
 fn s(x: &str) -> Value { Value::Str(x.into()) }
 
 fn sample() -> Vec<Value> {
-    let stati = ["attivo", "attiva", "attivi", "attività", "sospeso"];
-    let citta = ["Milano", "Roma", "Torino", "Bari"];
+    let statuses = ["attivo", "attiva", "attivi", "attività", "sospeso"];
+    let cities = ["Milano", "Roma", "Torino", "Bari"];
     let mut roots = Vec::new();
     for i in 0..40i64 {
         roots.push(Value::Map(vec![
             ("id".into(), Value::Int(i * 37 - 500)),
             ("nome".into(), s(&format!("utente_{i}"))),
             ("email".into(), s(&format!("utente{i}@esempio.it"))),
-            ("stato".into(), s(stati[i as usize % 5])),
-            ("citta".into(), s(citta[i as usize % 4])),
+            ("stato".into(), s(statuses[i as usize % 5])),
+            ("citta".into(), s(cities[i as usize % 4])),
             ("tag".into(), Value::List(vec![s("cliente"), s(if i % 2 == 0 { "premium" } else { "base" })])),
             ("saldo".into(), Value::Decimal(Decimal { mantissa: (i as i128) * 1999 - 7, scale: 2 })),
             ("creato".into(), Value::Date(Date::Timestamp(1_700_000_000_000_000 + i * 1_000_000))),
@@ -95,7 +95,7 @@ fn crc_detects_corruption() {
     let o = EncodeOptions { crc: true, ..Default::default() };
     let mut b = encode(&r, &o);
     let n = b.len();
-    b[n - 5] ^= 0x01; // ultimo byte di dati, prima dei 4 byte di CRC
+    b[n - 5] ^= 0x01; // last data byte, before the 4 CRC bytes
     assert_eq!(decode(&b), Err(Error::Crc));
 }
 
@@ -123,8 +123,8 @@ fn level4_entropy() {
 }
 
 #[test]
-fn float_decimali_esatti() {
-    // Ogni float deve tornare con gli stessi bit, qualunque forma scelga l'encoder.
+fn float_exact_decimals() {
+    // Every float must come back with the same bits, whatever form the encoder picks.
     let mut xs = vec![-65.61, 0.1, 0.5, 1.0, -0.0, 0.0, 1e22, 1e23, 1e-7, 123456.789, 3.141592653589793,
         f64::MAX, f64::MIN_POSITIVE, 5e-324, 9007199254740993.0, -45.123456789012345, 2.5e-300, f64::NAN, f64::INFINITY];
     let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
@@ -134,22 +134,22 @@ fn float_decimali_esatti() {
     }
     let roots: Vec<Value> = xs.iter().map(|&f| Value::Float(f)).collect();
     for o in [EncodeOptions::default(), EncodeOptions { entropy: true, ..EncodeOptions::default() }] {
-        let back = decode(&encode(&roots, &o)).expect("decodifica");
+        let back = decode(&encode(&roots, &o)).expect("decode");
         assert_eq!(back.len(), roots.len());
         for (a, b) in roots.iter().zip(&back) {
             match (a, b) {
                 (Value::Float(p), Value::Float(q)) => assert_eq!(p.to_bits(), q.to_bits(), "{p} → {q}"),
-                _ => panic!("tipo cambiato"),
+                _ => panic!("type changed"),
             }
         }
     }
-    // -65.61 occupa 4 byte (tag, mantissa, scala) invece di 9
+    // -65.61 takes 4 bytes (tag, mantissa, scale) instead of 9
     let one = encode(&[Value::Float(-65.61)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
     let wide = encode(&[Value::Float(f64::from_bits(0x4050_A000_0000_0001))], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
     assert_eq!(wide.len() - one.len(), 5);
 }
 
-/// Livello 4, decodifica diretta dalle colonne: nessun byte alterato o troncamento fa andare in panico.
+/// Level 4, decoding directly from the columns: no altered byte or truncation may panic.
 #[test]
 fn l4_corrupted_never_panics() {
     let r = sample();

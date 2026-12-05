@@ -2,7 +2,11 @@
 name = "dedup"
 version = "0.1.0"
 edition = "2021"
+description = "deDUP: compact binary serialization format with in-message deduplication, columnar encoding and entropy coding"
 license = "PolyForm-Noncommercial-1.0.0"
+keywords = ["serialization", "binary-format", "compression", "deduplication", "json"]
+categories = ["encoding", "compression"]
+readme = "README.md"
 repository = "https://github.com/adapt-to-it/dedup"
 publish = false
 

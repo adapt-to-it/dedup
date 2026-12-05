@@ -1,5 +1,5 @@
-//! Generatore dei vettori di conformità (conformance/README.md).
-//! Uso: cargo run --release --example conformance
+//! Generator of the conformance vectors (conformance/README.md).
+//! Usage: cargo run --release --example conformance
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
@@ -7,21 +7,21 @@ use std::path::Path;
 use dedup::{decode, encode, Date, Decimal, EncodeOptions, Value};
 use serde_json::{json, Value as Json};
 
-/// Casi con le opzioni extra (blocchi, indice, CRC, copia legenda, niente forme/riferimenti/token).
-const EXTRA: [&str; 3] = ["radici-multiple", "record-ripetuti", "stringhe-ripetute"];
+/// Cases encoded with the extra options (blocks, index, CRC, legend copy, no shapes/refs/tokens).
+const EXTRA: [&str; 3] = ["multiple-roots", "repeated-records", "repeated-strings"];
 
-/// Codifiche valide da cui derivare i vettori rifiutati: (caso, indice della codifica).
+/// Valid encodings from which the rejected vectors are derived: (case, encoding index).
 const PICKS: [(&str, usize); 6] = [
-    ("int-limiti", 0),
+    ("int-limits", 0),
     ("str-unicode", 0),
-    ("annidamento-6", 1),
-    ("record-ripetuti", 1),
+    ("nesting-6", 1),
+    ("repeated-records", 1),
     ("date-tstz", 0),
-    ("radici-multiple", 1),
+    ("multiple-roots", 1),
 ];
 
-const COLORS: [&str; 4] = ["rosso", "verde", "blu", "giallo"];
-const TEXT: &str = "il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano ";
+const COLORS: [&str; 4] = ["red", "green", "blue", "yellow"];
+const TEXT: &str = "the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly ";
 
 struct Encoded {
     opts: EncodeOptions,
@@ -49,9 +49,9 @@ fn extras() -> Vec<EncodeOptions> {
 fn record(i: i64) -> Value {
     Value::Map(vec![
         ("id".to_string(), Value::Int(i)),
-        ("nome".to_string(), Value::Str(format!("utente{}", i % 7))),
-        ("attivo".to_string(), Value::Bool(i % 2 == 0)),
-        ("punteggio".to_string(), Value::Float(i as f64 / 4.0)),
+        ("name".to_string(), Value::Str(format!("user{}", i % 7))),
+        ("active".to_string(), Value::Bool(i % 2 == 0)),
+        ("score".to_string(), Value::Float(i as f64 / 4.0)),
     ])
 }
 
@@ -72,10 +72,10 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
         ("null", vec![Value::Null]),
         ("bool", vec![Value::Bool(true), Value::Bool(false)]),
         ("int", vec![Value::Int(0), Value::Int(1), Value::Int(-1)]),
-        ("int-limiti", vec![Value::Int(i64::MIN), Value::Int(i64::MAX)]),
+        ("int-limits", vec![Value::Int(i64::MIN), Value::Int(i64::MAX)]),
         ("int-2e53", vec![Value::Int(9_007_199_254_740_993), Value::Int(-9_007_199_254_740_993)]),
         (
-            "float-speciali",
+            "special-floats",
             vec![
                 Value::Float(-0.0),
                 Value::Float(f64::NAN),
@@ -84,26 +84,26 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
             ],
         ),
         ("float", vec![Value::Float(0.1), Value::Float(1e300), Value::Float(3.0)]),
-        ("vuoti", vec![Value::Str(String::new()), Value::Bytes(Vec::new())]),
+        ("empty-values", vec![Value::Str(String::new()), Value::Bytes(Vec::new())]),
         ("str-unicode", vec![Value::Str("città 🦀 — naïve 日本".to_string())]),
         ("str-nul", vec![Value::Str("a\0b".to_string())]),
         ("bytes", vec![Value::Bytes(vec![0x00, 0xff, 0x10])]),
-        ("lista-mappa-vuote", vec![Value::List(Vec::new()), Value::Map(Vec::new())]),
-        ("annidamento-6", vec![nested()]),
+        ("empty-list-map", vec![Value::List(Vec::new()), Value::Map(Vec::new())]),
+        ("nesting-6", vec![nested()]),
         (
-            "ordine-chiavi",
+            "key-order",
             vec![Value::Map(vec![
                 ("z".to_string(), Value::Int(1)),
                 ("a".to_string(), Value::Int(2)),
                 ("m".to_string(), Value::Int(3)),
             ])],
         ),
-        ("record-ripetuti", vec![Value::List((0..100i64).map(record).collect())]),
+        ("repeated-records", vec![Value::List((0..100i64).map(record).collect())]),
         (
-            "stringhe-ripetute",
+            "repeated-strings",
             vec![Value::List((0..60).map(|i| Value::Str(COLORS[i % 4].to_string())).collect())],
         ),
-        ("testo-lungo", vec![Value::Str(TEXT.repeat(40))]),
+        ("long-text", vec![Value::Str(TEXT.repeat(40))]),
         (
             "date-ts",
             vec![
@@ -119,7 +119,7 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
             ],
         ),
         (
-            "date-giorno-ora",
+            "date-day-time",
             vec![
                 Value::Date(Date::Day(-1)),
                 Value::Date(Date::Day(0)),
@@ -129,7 +129,7 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
             ],
         ),
         (
-            "dec-zero-negativo",
+            "dec-zero-negative",
             vec![
                 Value::Decimal(Decimal { mantissa: 0, scale: 0 }),
                 Value::Decimal(Decimal { mantissa: -12345, scale: 2 }),
@@ -143,13 +143,13 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
             ],
         ),
         (
-            "radici-multiple",
+            "multiple-roots",
             vec![
                 Value::Int(1),
-                Value::Str("due".to_string()),
+                Value::Str("two".to_string()),
                 Value::Bool(true),
                 Value::Float(2.5),
-                Value::Map(vec![("cinque".to_string(), Value::List(vec![Value::Null]))]),
+                Value::Map(vec![("five".to_string(), Value::List(vec![Value::Null]))]),
             ],
         ),
     ]
@@ -159,12 +159,12 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Come `hex`, ma `-` per i byte vuoti (formato a eventi).
+/// Like `hex`, but `-` for empty bytes (event format).
 fn hex_or_dash(bytes: &[u8]) -> String {
     if bytes.is_empty() { "-".to_string() } else { hex(bytes) }
 }
 
-/// Forma JSON di README "Valori tipizzati". I float sono i bit in hex.
+/// JSON form of the README "Typed values". Floats are their bits in hex.
 fn to_json(v: &Value) -> Json {
     match v {
         Value::Null => json!(["null"]),
@@ -201,7 +201,7 @@ fn opts_json(o: &EncodeOptions) -> Json {
     })
 }
 
-/// Eventi a riga per `vectors.txt`, in pre-ordine.
+/// Line-per-event output for `vectors.txt`, in pre-order.
 fn events(v: &Value, out: &mut String) {
     match v {
         Value::Null => out.push_str("null\n"),
@@ -232,38 +232,38 @@ fn events(v: &Value, out: &mut String) {
         Value::Date(Date::Day(d)) => writeln!(out, "day {d}").unwrap(),
         Value::Date(Date::Time(us)) => writeln!(out, "time {us}").unwrap(),
         Value::Decimal(d) => {
-            // mantissa = (hi << 64) | lo, lo senza segno
+            // mantissa = (hi << 64) | lo, lo unsigned
             writeln!(out, "dec {} {} {}", (d.mantissa >> 64) as i64, d.mantissa as u64, d.scale)
                 .unwrap()
         }
     }
 }
 
-/// Verifica che la codifica decodifichi nelle radici (float per bit).
+/// Check that the encoding decodes back to the roots (floats compared by bits).
 fn check(name: &str, roots: &[Value], bytes: &[u8]) {
-    let back = decode(bytes).unwrap_or_else(|e| panic!("{name}: decode fallita: {e:?}"));
+    let back = decode(bytes).unwrap_or_else(|e| panic!("{name}: decode failed: {e:?}"));
     let got: Vec<Json> = back.iter().map(to_json).collect();
     let want: Vec<Json> = roots.iter().map(to_json).collect();
-    assert_eq!(got, want, "{name}: decode diversa dalle radici");
+    assert_eq!(got, want, "{name}: decode differs from the roots");
 }
 
 fn invalid_list(cases: &[Case]) -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     for (name, idx) in PICKS {
-        let case = cases.iter().find(|c| c.name == name).expect("caso");
+        let case = cases.iter().find(|c| c.name == name).expect("case");
         let full = &case.encs[idx].bytes;
         let n = full.len();
-        assert!(n > 12, "codifica troppo corta: {name}");
+        assert!(n > 12, "encoding too short: {name}");
         let mut cand: Vec<(String, Vec<u8>)> = Vec::new();
         for len in [4, n / 2, n - 1] {
-            cand.push((format!("{name}/tronco-{len}"), full[..len].to_vec()));
+            cand.push((format!("{name}/truncated-{len}"), full[..len].to_vec()));
         }
         for pos in [4, 5, n / 2] {
             let mut b = full.clone();
             b[pos] ^= 0xFF;
             cand.push((format!("{name}/byte-{pos}"), b));
         }
-        // Tieni solo i vettori che il decoder rifiuta davvero.
+        // Keep only the vectors the decoder really rejects.
         for (label, bytes) in cand {
             if decode(&bytes).is_err() {
                 out.push((label, bytes));
@@ -274,9 +274,9 @@ fn invalid_list(cases: &[Case]) -> Vec<(String, Vec<u8>)> {
     let null = &cases.iter().find(|c| c.name == "null").expect("null").encs[0].bytes;
     let mut bad_magic = null.clone();
     bad_magic[0] = b'X';
-    let fixed = [("null/magia-errata".to_string(), bad_magic), ("vuoto".to_string(), Vec::new())];
+    let fixed = [("null/bad-magic".to_string(), bad_magic), ("empty".to_string(), Vec::new())];
     for (label, bytes) in fixed {
-        assert!(decode(&bytes).is_err(), "{label} deve essere rifiutato");
+        assert!(decode(&bytes).is_err(), "{label} must be rejected");
         out.push((label, bytes));
     }
     out
@@ -347,7 +347,7 @@ fn main() {
         writeln!(txt, "invalid {name} {}", hex_or_dash(bytes)).unwrap();
     }
 
-    fs::write(dir.join("vectors.json"), json_text).expect("scrittura vectors.json");
-    fs::write(dir.join("vectors.txt"), txt).expect("scrittura vectors.txt");
-    println!("{} casi, {} vettori invalidi", cases.len(), invalid.len());
+    fs::write(dir.join("vectors.json"), json_text).expect("write vectors.json");
+    fs::write(dir.join("vectors.txt"), txt).expect("write vectors.txt");
+    println!("{} cases, {} invalid vectors", cases.len(), invalid.len());
 }

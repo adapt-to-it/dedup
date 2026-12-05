@@ -1,21 +1,21 @@
 # dedup-format (Node)
 
-Addon nativo per Node di deDUP, un formato binario per il trasferimento di dati strutturati.
+Native Node addon for deDUP, a binary format for transferring structured data.
 
 ```js
 const dedup = require("dedup-format");
 
-const buf = dedup.encode({ utenti: [{ id: 1, nome: "Ada" }, { id: 2, nome: "Lin" }] });
-dedup.decode(buf).utenti[1].nome; // "Lin"
+const buf = dedup.encode({ users: [{ id: 1, name: "Ada" }, { id: 2, name: "Lin" }] });
+dedup.decode(buf).users[1].name; // "Lin"
 ```
 
 | deDUP | JavaScript |
 |---|---|
-| int | `number` se intero sicuro, altrimenti `bigint` |
-| float | `number` non intero (anche `-0`, `NaN`, `Infinity`) |
+| int | `number` if a safe integer, otherwise `bigint` |
+| float | non-integer `number` (also `-0`, `NaN`, `Infinity`) |
 | string, bytes | `string`, `Buffer` / `Uint8Array` |
-| list, map | `Array`, oggetto o `Map` con chiavi stringa (in uscita sempre oggetti) |
-| date | `Date` (precisione al millisecondo, il fuso non si conserva) |
+| list, map | `Array`, object or `Map` with string keys (on output always objects) |
+| date | `Date` (millisecond precision, the time zone is not preserved) |
 | decimal | `{ mantissa: bigint, scale: number }` |
 
-Per browser e piattaforme senza addon precompilato c'è il pacchetto `dedup-format-wasm`, con la stessa API.
+For browsers and platforms without a prebuilt addon there is the `dedup-format-wasm` package, with the same API.

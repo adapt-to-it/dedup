@@ -1,37 +1,37 @@
-//! Modo LZ di un flusso (SPEC §7.1, modo 3): match finder con storia condivisa del blocco.
+//! LZ mode of a stream (SPEC §7.1, mode 3): match finder with block-wide shared history.
 use crate::huffman::{put_basic, read_basic_max};
 #[cfg(test)]
 use crate::huffman::read_basic;
 use crate::value::Error;
 use crate::wire::{put_varint, varint_len, Reader};
 
-/// Lunghezza minima di un match, in byte.
+/// Minimum match length, in bytes.
 pub const MIN_MATCH: usize = 4;
-/// Distanze ripetute all'inizio di ogni flusso in modo LZ.
-/// Lunghezza oltre la quale un match è abbastanza buono: si smette di cercare.
+/// Repeated distances at the start of each stream in LZ mode.
+/// Length beyond which a match is good enough: the search stops.
 const NICE: usize = 64;
-/// Posizioni senza match prima di iniziare ad accelerare il passo (come LZ4).
+/// Positions without a match before the step starts to accelerate (as in LZ4).
 const SKIP_SHIFT: u32 = 5;
 
 pub const REP_INIT: [usize; 3] = [1, 4, 8];
 
-/// Bit dell'indice di riga, minimo e massimo: si sceglie in base ai byte del blocco.
+/// Row index bits, minimum and maximum: chosen according to the block's byte count.
 const MIN_ROW_BITS: u32 = 10;
 const MAX_ROW_BITS: u32 = 18;
-/// Byte di blocco sotto cui la tabella è densa (vedi `LzEncoder::with_size`).
+/// Block bytes below which the table is dense (see `LzEncoder::with_size`).
 const DENSE_BELOW: usize = 4 << 20;
-/// Posizioni per riga (potenza di 2): le più recenti con lo stesso hash di riga.
+/// Positions per row (power of 2): the most recent ones with the same row hash.
 const ROW_LEN: usize = 16;
-/// Candidati con tag giusto controllati per posizione, al massimo.
+/// Candidates with a matching tag checked per position, at most.
 const MAX_CHAIN: usize = 8;
-/// Byte usati dall'hash delle catene: più lunghi = catene più corte e pertinenti.
+/// Bytes used by the chain hash: longer = shorter, more relevant chains.
 const HASH_LEN: usize = 6;
-/// Distanza massima di un match, in byte.
+/// Maximum match distance, in bytes.
 const MAX_DIST: usize = 1 << 24;
-/// Posizioni indicizzate dentro un match, al massimo.
+/// Positions indexed inside a match, at most.
 const MAX_INSERT: usize = 64;
 
-/// Match candidato: lunghezza, codice C e punteggio (lunghezza − lunghezza del varint di C).
+/// Candidate match: length, code C and score (length − length of C's varint).
 #[derive(Clone, Copy)]
 struct Cand {
     len: usize,
@@ -39,18 +39,18 @@ struct Cand {
     score: isize,
 }
 
-/// Match finder di un blocco: indicizza i byte di tutti i flussi già ricevuti,
-/// che fanno da storia per i flussi successivi.
+/// Match finder for a block: indexes the bytes of all streams received so far,
+/// which serve as history for the following streams.
 pub struct LzEncoder {
-    /// Tutti i byte grezzi ricevuti nel blocco: storia ++ flusso corrente.
+    /// All raw bytes received in the block: history ++ current stream.
     buf: Vec<u8>,
-    /// Righe di `ROW_LEN` posizioni (pos + 1, 0 = vuoto), contigue in memoria come in zstd.
+    /// Rows of `ROW_LEN` positions (pos + 1, 0 = empty), contiguous in memory as in zstd.
     rows: Vec<[u32; ROW_LEN]>,
-    /// Tag di 8 bit dell'hash per ogni casella: scarta i candidati senza leggere `buf`.
+    /// 8-bit hash tag for each slot: discards candidates without reading `buf`.
     tags: Vec<[u8; ROW_LEN]>,
-    /// Prossima casella da scrivere in ogni riga (buffer circolare).
+    /// Next slot to write in each row (circular buffer).
     next: Vec<u8>,
-    /// Bit dell'indice di riga di questo encoder.
+    /// Row index bits of this encoder.
     row_bits: u32,
 }
 
@@ -59,8 +59,8 @@ impl LzEncoder {
         Self::with_size(0)
     }
 
-    /// Encoder per un blocco di circa `total` byte. Sotto `DENSE_BELOW` una casella ogni 2 byte;
-    /// oltre, una ogni 8: tabelle più piccole restano in cache, e sui blocchi grandi la perdita è nulla.
+    /// Encoder for a block of about `total` bytes. Below `DENSE_BELOW`, one slot every 2 bytes;
+    /// above, one every 8: smaller tables stay in cache, and on large blocks the loss is nil.
     pub fn with_size(total: usize) -> Self {
         let per_slot = if total < DENSE_BELOW { 2 } else { 8 };
         let want = (total / (per_slot * ROW_LEN)).max(1).next_power_of_two().trailing_zeros();
@@ -74,8 +74,8 @@ impl LzEncoder {
         }
     }
 
-    /// Corpo del modo 3 per `raw` (senza lunghezza né byte di modo), che può copiare dalla storia,
-    /// oppure `None` se non trova match utili. In ogni caso aggiunge `raw` alla storia.
+    /// Mode 3 body for `raw` (without length or mode byte), which may copy from the history,
+    /// or `None` if it finds no useful matches. Either way it appends `raw` to the history.
     pub fn put_body(&mut self, raw: &[u8]) -> Option<Vec<u8>> {
         let (nseq, [lits, lit_lens, match_lens, codes], extra) = self.parse(raw)?;
         let mut out = Vec::new();
@@ -89,8 +89,8 @@ impl LzEncoder {
         Some(out)
     }
 
-    /// Scrive in `out` il flusso intero in modo 3 (lunghezza, byte di modo, corpo) se occupa meno
-    /// di `limit` byte e restituisce `true`; altrimenti non scrive nulla. In ogni caso `raw` entra nella storia.
+    /// Writes the whole stream in mode 3 (length, mode byte, body) to `out` if it takes fewer
+    /// than `limit` bytes and returns `true`; otherwise writes nothing. Either way `raw` enters the history.
     pub fn put_body_within(&mut self, out: &mut Vec<u8>, raw: &[u8], limit: usize) -> bool {
         let Some((nseq, subs, extra)) = self.parse(raw) else { return false };
         let plans = [0, 1, 2, 3].map(|i| crate::huffman::plan_basic(&subs[i]));
@@ -110,7 +110,7 @@ impl LzEncoder {
         true
     }
 
-    /// Parsing di `raw` in sequenze: (numero di sequenze, i 4 sotto-flussi, bit extra).
+    /// Parses `raw` into sequences: (number of sequences, the 4 sub-streams, extra bits).
     fn parse(&mut self, raw: &[u8]) -> Option<(u64, [Vec<u8>; 4], Vec<u8>)> {
         let start = self.buf.len();
         self.buf.extend_from_slice(raw);
@@ -133,7 +133,7 @@ impl LzEncoder {
         let mut lit_start = start;
         let mut misses: usize = 0;
         let rb = self.row_bits;
-        // match già calcolato per `pos` dal passo lazy precedente
+        // match already computed for `pos` by the previous lazy step
         let mut next: Option<(usize, Option<Cand>)> = None;
         while pos < end {
             let h = (pos + HASH_LEN <= end).then(|| hash(&self.buf, pos, rb));
@@ -145,13 +145,13 @@ impl LzEncoder {
                 self.insert(pos, row, tag);
             }
             let Some(cur) = cur else {
-                // dati senza ripetizioni: il passo cresce, come in LZ4
+                // data without repetitions: the step grows, as in LZ4
                 misses += 1;
                 pos = (pos + 1 + (misses >> SKIP_SHIFT)).min(end);
                 continue;
             };
             misses = 0;
-            // lazy di un passo: il letterale in `pos` se in `pos + 1` il match rende almeno 2 punti in più
+            // one-step lazy: emit the literal at `pos` if the match at `pos + 1` scores at least 2 points more
             if cur.len < NICE {
                 let h1 = (pos + 1 + HASH_LEN <= end).then(|| hash(&self.buf, pos + 1, rb));
                 let n = self.best(pos + 1, end, &rep, h1);
@@ -182,7 +182,7 @@ impl LzEncoder {
         Some((nseq, [lits, lit_lens, match_lens, codes], extra.finish()))
     }
 
-    /// Miglior match che inizia in `pos` e finisce entro `end`: prima le distanze ripetute, poi la catena.
+    /// Best match starting at `pos` and ending within `end`: repeated distances first, then the chain.
     #[inline(always)]
     fn best(&self, pos: usize, end: usize, rep: &[usize; 3], h: Option<(usize, u8)>) -> Option<Cand> {
         if end - pos < MIN_MATCH {
@@ -202,7 +202,7 @@ impl LzEncoder {
         let rowp = &self.rows[row];
         let head = self.next[row] as usize;
         let mut tried = 0;
-        // i 16 tag della riga confrontati in un colpo solo; poi dalla casella più recente alla più vecchia
+        // the row's 16 tags compared at once; then from the most recent slot to the oldest
         let mut hits = tag_mask(&self.tags[row], tag).reverse_bits().rotate_right(((ROW_LEN - head) % ROW_LEN) as u32);
         while hits != 0 {
             let i = hits.trailing_zeros() as usize;
@@ -225,7 +225,7 @@ impl LzEncoder {
             }
             let skip = match best {
                 Some(b) if b.len >= NICE => break,
-                // un candidato migliore deve coincidere anche sul byte oltre il match attuale
+                // a better candidate must also match on the byte beyond the current match
                 Some(b) => pos + b.len >= end || self.buf[c + b.len] != self.buf[pos + b.len],
                 None => !same4(&self.buf, c, pos),
             };
@@ -238,7 +238,7 @@ impl LzEncoder {
         best
     }
 
-    /// Inserisce la posizione `p` nelle catene, se ha 4 byte disponibili.
+    /// Inserts position `p` into the chains, if 4 bytes are available.
     fn index(&mut self, p: usize) {
         if p + HASH_LEN > self.buf.len() {
             return;
@@ -262,8 +262,8 @@ impl Default for LzEncoder {
     }
 }
 
-/// Legge un corpo del modo 3 e aggiunge a `hist` i `len` byte ricostruiti.
-/// Le distanze possono risalire dentro `hist` (i flussi precedenti del blocco).
+/// Reads a mode 3 body and appends the `len` reconstructed bytes to `hist`.
+/// Distances may reach back into `hist` (the block's previous streams).
 pub fn read_body(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error> {
     let start = hist.len();
     hist.reserve(len);
@@ -276,7 +276,7 @@ pub fn read_body(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), E
 
 fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error> {
     let nseq = r.varint()?;
-    // nessun sotto-flusso può superare `len`: ogni sequenza produce almeno un byte
+    // no sub-stream can exceed `len`: each sequence produces at least one byte
     let lits = read_basic_max(r, len)?;
     let lit_lens = read_basic_max(r, len)?;
     let match_lens = read_basic_max(r, len)?;
@@ -325,7 +325,7 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
     Ok(())
 }
 
-/// Valore → (codice, numero di bit extra, bit extra), §7.1 *Codici con bit extra*.
+/// Value → (code, number of extra bits, extra bits), §7.1 *Codes with extra bits*.
 #[inline(always)]
 fn code_of(v: u64) -> (u8, u32, u64) {
     if v < 16 {
@@ -364,14 +364,14 @@ fn to_usize(v: u64) -> Result<usize, Error> {
     usize::try_from(v).map_err(|_| Error::BadBlock)
 }
 
-/// Bit extra, dal meno significativo.
+/// Extra bits, least significant first.
 #[derive(Default)]
 struct BitWriter {
-    /// validi i primi `len` byte; oltre c'è spazio già allocato per le scritture a 8 byte
+    /// the first `len` bytes are valid; beyond that there is already-allocated space for 8-byte writes
     out: Vec<u8>,
     len: usize,
     acc: u64,
-    /// bit in `acc`: meno di 8 fra una `put` e l'altra
+    /// bits in `acc`: fewer than 8 between one `put` and the next
     n: u32,
 }
 
@@ -389,7 +389,7 @@ impl BitWriter {
         if self.out.len() < self.len + 8 {
             self.out.resize(self.out.len() * 2 + 64, 0);
         }
-        // tutto `acc` in una scrittura: i byte interi avanzano `len`, quello parziale resta in `acc`
+        // all of `acc` in one write: whole bytes advance `len`, the partial one stays in `acc`
         self.out[self.len..self.len + 8].copy_from_slice(&self.acc.to_le_bytes());
         let bytes = self.n >> 3;
         self.len += bytes as usize;
@@ -397,7 +397,7 @@ impl BitWriter {
         self.n &= 7;
     }
 
-    /// Oltre 56 bit non stanno in `acc` insieme al resto: due scritture.
+    /// More than 56 bits do not fit in `acc` together with the rest: two writes.
     #[cold]
     fn put_wide(&mut self, v: u64, n: u32) {
         self.put(v & 0xFFFF_FFFF, 32);
@@ -405,7 +405,7 @@ impl BitWriter {
     }
 
     fn finish(mut self) -> Vec<u8> {
-        // l'ultima `put` ha già scritto anche il byte parziale
+        // the last `put` has already written the partial byte too
         self.out.truncate(self.len + (self.n > 0) as usize);
         self.out
     }
@@ -430,7 +430,7 @@ impl BitReader<'_> {
         Ok(v)
     }
 
-    /// Tutti i byte usati e riempimento dell'ultimo a zero.
+    /// All bytes used, with the last one zero-padded.
     fn at_end(&self) -> bool {
         self.pos.div_ceil(8) == self.buf.len()
             && (self.pos % 8 == 0 || self.buf[self.pos / 8] >> (self.pos % 8) == 0)
@@ -438,7 +438,7 @@ impl BitReader<'_> {
 }
 
 
-/// Aggiorna le distanze ripetute con il codice `code` (SPEC §7.1) e restituisce la distanza usata.
+/// Updates the repeated distances with code `code` (SPEC §7.1) and returns the distance used.
 fn rep_update(rep: &mut [usize; 3], code: u64) -> usize {
     let d = if code < 3 {
         let k = code as usize;
@@ -453,7 +453,7 @@ fn rep_update(rep: &mut [usize; 3], code: u64) -> usize {
     d
 }
 
-/// Registra il candidato se è valido (len ≥ MIN_MATCH) e migliora il punteggio.
+/// Records the candidate if it is valid (len ≥ MIN_MATCH) and improves the score.
 fn offer(best: &mut Option<Cand>, len: usize, code: u64) {
     if len < MIN_MATCH {
         return;
@@ -468,26 +468,26 @@ fn offer(best: &mut Option<Cand>, len: usize, code: u64) {
     }
 }
 
-/// Hash di `HASH_LEN` byte a partire da `p`: indice di riga (`row_bits` bit alti) e tag (8 bit seguenti).
+/// Hash of `HASH_LEN` bytes starting at `p`: row index (`row_bits` high bits) and tag (next 8 bits).
 #[inline(always)]
 fn hash(buf: &[u8], p: usize, row_bits: u32) -> (usize, u8) {
-    // HASH_LEN byte letti come u64 (gli altri azzerati), moltiplicazione e bit alti
+    // HASH_LEN bytes read as u64 (the rest zeroed), multiplication and high bits
     let mut b = [0u8; 8];
     b[..HASH_LEN].copy_from_slice(&buf[p..p + HASH_LEN]);
     let h = u64::from_le_bytes(b).wrapping_mul(0x9E37_79B1_85EB_CA87);
     ((h >> (64 - row_bits)) as usize, (h >> (56 - row_bits)) as u8)
 }
 
-/// Lunghezza del match tra `c` e `pos`, senza superare `end`. Confronta 8 byte alla volta.
-/// Bit `j` acceso se `tags[j] == tag`: 16 byte confrontati insieme (SWAR su u128, esatto).
+/// Length of the match between `c` and `pos`, not exceeding `end`. Compares 8 bytes at a time.
+/// Bit `j` set if `tags[j] == tag`: 16 bytes compared together (SWAR on u128, exact).
 #[inline]
 fn tag_mask(tags: &[u8; ROW_LEN], tag: u8) -> u16 {
     const LO7: u128 = u128::from_ne_bytes([0x7F; 16]);
     let x = u128::from_le_bytes(*tags) ^ (tag as u128 * u128::from_ne_bytes([1; 16]));
-    // byte nullo in x ⇔ bit alto spento qui
+    // zero byte in x ⇔ high bit clear here
     let nz = ((x & LO7) + LO7) | x;
     let z = !nz & !LO7;
-    // un bit per byte: la moltiplicazione raccoglie gli 8 bit di ogni metà in un byte
+    // one bit per byte: the multiplication gathers the 8 bits of each half into a byte
     const GATHER: u64 = 0x0102_0408_1020_4080;
     let z = z >> 7;
     let lo = (z as u64).wrapping_mul(GATHER) >> 56;
@@ -495,7 +495,7 @@ fn tag_mask(tags: &[u8; ROW_LEN], tag: u8) -> u16 {
     (lo | hi << 8) as u16
 }
 
-/// I 4 byte in `c` e in `pos` coincidono (chi chiama garantisce `pos + 4 ≤ len`).
+/// The 4 bytes at `c` and at `pos` are equal (the caller guarantees `pos + 4 ≤ len`).
 #[inline]
 fn same4(buf: &[u8], c: usize, pos: usize) -> bool {
     buf[c..c + 4] == buf[pos..pos + 4]
@@ -524,13 +524,13 @@ fn match_len(buf: &[u8], c: usize, pos: usize, end: usize) -> usize {
 mod tests {
     use super::*;
 
-    /// Codifica i flussi in ordine con un solo match finder.
+    /// Encodes the streams in order with a single match finder.
     fn encode_all(streams: &[&[u8]]) -> Vec<Option<Vec<u8>>> {
         let mut enc = LzEncoder::new();
         streams.iter().map(|s| enc.put_body(s)).collect()
     }
 
-    /// Decodifica i corpi in ordine con una storia condivisa. Un flusso senza corpo è grezzo.
+    /// Decodes the bodies in order with a shared history. A stream without a body is raw.
     fn decode_all(streams: &[&[u8]], bodies: &[Option<Vec<u8>>]) -> Vec<u8> {
         let mut hist = Vec::new();
         for (raw, body) in streams.iter().zip(bodies) {
@@ -546,7 +546,7 @@ mod tests {
         hist
     }
 
-    /// Codifica e decodifica, verificando che la storia ricostruita sia identica.
+    /// Encodes and decodes, checking that the rebuilt history is identical.
     fn roundtrip(streams: &[&[u8]]) -> Vec<Option<Vec<u8>>> {
         let bodies = encode_all(streams);
         assert_eq!(decode_all(streams, &bodies), streams.concat());
@@ -573,10 +573,10 @@ mod tests {
         let s1: Vec<u8> = "https://api.github.com/users/x\n".repeat(10).into_bytes();
         let s2 = s1.clone();
         let bodies = roundtrip(&[&s1[..], &s2[..]]);
-        let shared = bodies[1].as_ref().expect("secondo flusso con match");
+        let shared = bodies[1].as_ref().expect("second stream with a match");
         let fresh = LzEncoder::new()
             .put_body(&s2)
-            .expect("flusso fresco con match");
+            .expect("fresh stream with a match");
         assert!(shared.len() * 2 < fresh.len());
     }
 
@@ -586,11 +586,11 @@ mod tests {
         let bodies = roundtrip(&[&data[..]]);
         let body = bodies[0].as_ref().expect("match");
         let mut r = Reader::new(body);
-        let nseq = r.varint().ok().expect("numero di sequenze");
+        let nseq = r.varint().ok().expect("number of sequences");
         for _ in 0..3 {
-            read_basic(&mut r).ok().expect("sotto-flusso");
+            read_basic(&mut r).ok().expect("sub-stream");
         }
-        let codes = read_basic(&mut r).ok().expect("distanze");
+        let codes = read_basic(&mut r).ok().expect("distances");
         assert_eq!(codes.len() as u64, nseq);
         assert!(codes.iter().any(|&c| c < 3));
     }
@@ -611,7 +611,7 @@ mod tests {
             assert_eq!(read_code(&mut it, &mut br).unwrap(), v);
         }
         assert!(br.at_end());
-        // codice 136 o oltre: rifiutato
+        // code 136 or above: rejected
         let mut it = [136u8].iter();
         assert!(read_code(&mut it, &mut BitReader { buf: &[0; 16], pos: 0 }).is_err());
     }
@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn short_stream_then_copy() {
-        // l'hash delle catene usa HASH_LEN byte: il flusso corto deve averne almeno tanti
+        // the chain hash uses HASH_LEN bytes: the short stream must have at least that many
         let s1 = b"abcdef".to_vec();
         let s2 = b"abcdefabcdef".to_vec();
         let bodies = roundtrip(&[&s1[..], &s2[..]]);
@@ -654,7 +654,7 @@ mod tests {
         s2.extend_from_slice(b"-- tail --");
         s2.extend_from_slice(&s1[40..]);
         let bodies = encode_all(&[&s1[..], &s2[..]]);
-        let body = bodies[1].clone().expect("corpo");
+        let body = bodies[1].clone().expect("body");
         let prefix = s1.clone();
         let check = |bad: &[u8]| {
             let mut hist = prefix.clone();

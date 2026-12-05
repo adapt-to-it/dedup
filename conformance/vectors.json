@@ -124,7 +124,7 @@
       ]
     },
     {
-      "name": "int-limiti",
+      "name": "int-limits",
       "roots": [
         [
           "int",
@@ -206,7 +206,7 @@
       ]
     },
     {
-      "name": "float-speciali",
+      "name": "special-floats",
       "roots": [
         [
           "float",
@@ -300,7 +300,7 @@
       ]
     },
     {
-      "name": "vuoti",
+      "name": "empty-values",
       "roots": [
         [
           "str",
@@ -452,7 +452,7 @@
       ]
     },
     {
-      "name": "lista-mappa-vuote",
+      "name": "empty-list-map",
       "roots": [
         [
           "list",
@@ -493,7 +493,7 @@
       ]
     },
     {
-      "name": "annidamento-6",
+      "name": "nesting-6",
       "roots": [
         [
           "map",
@@ -578,7 +578,7 @@
       ]
     },
     {
-      "name": "ordine-chiavi",
+      "name": "key-order",
       "roots": [
         [
           "map",
@@ -637,7 +637,7 @@
       ]
     },
     {
-      "name": "record-ripetuti",
+      "name": "repeated-records",
       "roots": [
         [
           "list",
@@ -653,21 +653,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "0000000000000000"
@@ -686,21 +686,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3fd0000000000000"
@@ -719,21 +719,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3fe0000000000000"
@@ -752,21 +752,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3fe8000000000000"
@@ -785,21 +785,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3ff0000000000000"
@@ -818,21 +818,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3ff4000000000000"
@@ -851,21 +851,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3ff8000000000000"
@@ -884,21 +884,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "3ffc000000000000"
@@ -917,21 +917,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4000000000000000"
@@ -950,21 +950,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4002000000000000"
@@ -983,21 +983,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4004000000000000"
@@ -1016,21 +1016,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4006000000000000"
@@ -1049,21 +1049,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4008000000000000"
@@ -1082,21 +1082,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "400a000000000000"
@@ -1115,21 +1115,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "400c000000000000"
@@ -1148,21 +1148,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "400e000000000000"
@@ -1181,21 +1181,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4010000000000000"
@@ -1214,21 +1214,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4011000000000000"
@@ -1247,21 +1247,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4012000000000000"
@@ -1280,21 +1280,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4013000000000000"
@@ -1313,21 +1313,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4014000000000000"
@@ -1346,21 +1346,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4015000000000000"
@@ -1379,21 +1379,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4016000000000000"
@@ -1412,21 +1412,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4017000000000000"
@@ -1445,21 +1445,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4018000000000000"
@@ -1478,21 +1478,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4019000000000000"
@@ -1511,21 +1511,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401a000000000000"
@@ -1544,21 +1544,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401b000000000000"
@@ -1577,21 +1577,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401c000000000000"
@@ -1610,21 +1610,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401d000000000000"
@@ -1643,21 +1643,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401e000000000000"
@@ -1676,21 +1676,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "401f000000000000"
@@ -1709,21 +1709,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4020000000000000"
@@ -1742,21 +1742,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4020800000000000"
@@ -1775,21 +1775,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4021000000000000"
@@ -1808,21 +1808,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4021800000000000"
@@ -1841,21 +1841,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4022000000000000"
@@ -1874,21 +1874,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4022800000000000"
@@ -1907,21 +1907,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4023000000000000"
@@ -1940,21 +1940,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4023800000000000"
@@ -1973,21 +1973,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4024000000000000"
@@ -2006,21 +2006,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4024800000000000"
@@ -2039,21 +2039,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4025000000000000"
@@ -2072,21 +2072,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4025800000000000"
@@ -2105,21 +2105,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4026000000000000"
@@ -2138,21 +2138,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4026800000000000"
@@ -2171,21 +2171,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4027000000000000"
@@ -2204,21 +2204,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4027800000000000"
@@ -2237,21 +2237,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4028000000000000"
@@ -2270,21 +2270,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4028800000000000"
@@ -2303,21 +2303,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4029000000000000"
@@ -2336,21 +2336,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4029800000000000"
@@ -2369,21 +2369,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402a000000000000"
@@ -2402,21 +2402,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402a800000000000"
@@ -2435,21 +2435,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402b000000000000"
@@ -2468,21 +2468,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402b800000000000"
@@ -2501,21 +2501,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402c000000000000"
@@ -2534,21 +2534,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402c800000000000"
@@ -2567,21 +2567,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402d000000000000"
@@ -2600,21 +2600,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402d800000000000"
@@ -2633,21 +2633,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402e000000000000"
@@ -2666,21 +2666,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402e800000000000"
@@ -2699,21 +2699,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402f000000000000"
@@ -2732,21 +2732,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "402f800000000000"
@@ -2765,21 +2765,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4030000000000000"
@@ -2798,21 +2798,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4030400000000000"
@@ -2831,21 +2831,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4030800000000000"
@@ -2864,21 +2864,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4030c00000000000"
@@ -2897,21 +2897,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4031000000000000"
@@ -2930,21 +2930,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4031400000000000"
@@ -2963,21 +2963,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4031800000000000"
@@ -2996,21 +2996,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4031c00000000000"
@@ -3029,21 +3029,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4032000000000000"
@@ -3062,21 +3062,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4032400000000000"
@@ -3095,21 +3095,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4032800000000000"
@@ -3128,21 +3128,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4032c00000000000"
@@ -3161,21 +3161,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4033000000000000"
@@ -3194,21 +3194,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4033400000000000"
@@ -3227,21 +3227,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4033800000000000"
@@ -3260,21 +3260,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4033c00000000000"
@@ -3293,21 +3293,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4034000000000000"
@@ -3326,21 +3326,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4034400000000000"
@@ -3359,21 +3359,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4034800000000000"
@@ -3392,21 +3392,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4034c00000000000"
@@ -3425,21 +3425,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4035000000000000"
@@ -3458,21 +3458,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4035400000000000"
@@ -3491,21 +3491,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4035800000000000"
@@ -3524,21 +3524,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4035c00000000000"
@@ -3557,21 +3557,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4036000000000000"
@@ -3590,21 +3590,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4036400000000000"
@@ -3623,21 +3623,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4036800000000000"
@@ -3656,21 +3656,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4036c00000000000"
@@ -3689,21 +3689,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4037000000000000"
@@ -3722,21 +3722,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente2"
+                    "user2"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4037400000000000"
@@ -3755,21 +3755,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente3"
+                    "user3"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4037800000000000"
@@ -3788,21 +3788,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente4"
+                    "user4"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4037c00000000000"
@@ -3821,21 +3821,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente5"
+                    "user5"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4038000000000000"
@@ -3854,21 +3854,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente6"
+                    "user6"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4038400000000000"
@@ -3887,21 +3887,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente0"
+                    "user0"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     true
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4038800000000000"
@@ -3920,21 +3920,21 @@
                   ]
                 ],
                 [
-                  "nome",
+                  "name",
                   [
                     "str",
-                    "utente1"
+                    "user1"
                   ]
                 ],
                 [
-                  "attivo",
+                  "active",
                   [
                     "bool",
                     false
                   ]
                 ],
                 [
-                  "punteggio",
+                  "score",
                   [
                     "float",
                     "4038c00000000000"
@@ -3957,7 +3957,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001035a04026964046e6f6d650661747469766f0970756e74656767696f01040001020307477574656e746530477574656e746531477574656e746532477574656e746533477574656e746534477574656e746535477574656e746536000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d62602"
+          "hex": "4444555001034804026964046e616d65066163746976650573636f726501040001020307457573657230457573657231457573657232457573657233457573657234457573657235457573657236000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d62602"
         },
         {
           "opts": {
@@ -3970,7 +3970,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001092204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6d344c2d38cff5c89efac69c9d444fbd433b16a27391a63ea6261ea867c6b89e3b069cfd5c4feda197ec4ccb634c9d644c5d68cf2d913b350d3a7ae89c7d78ccdb7132ae0d3e75c4f36c0676aa89d0b434ebec627376432e5634fd5913d5b319d1b5138a8d3bbb489d2da8cc7ae261d834cdaa2656d8671989f41a7876f13a9b81989644c0a869cadcc4fc233eb6e2640d3cfba89dbdd8cc1aa25e0d2ff791332d8cf45c89dc1a7b77b13bfbe19c8b513edbb06301000110052431000000005017f986b4c8d33bcd3234c9a3268c991a6779a64684d04410630100030b04302100040fedb000017800000000017800804210630100001622020000000000000445460620c0c039e44f15089508dbde121cfbdc5b67cc5b0f34225422548239b07e9940800c8ca014912229522445482401"
+          "hex": "4444555001091e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8d544c4d58cff5a89efac69c9d644fbd433b16227391a64eb6262eb867c6b89e3b634e7ebe27f6c0cc16267591a65ec2263ec46796dc4ecd434e9eca271f66333ecc4ccb434f9d713cdb419daaa2742c0d3afb589cddb0cb558d3f56e27ab6e33a36227151a7777113a5b919935c4c5b634cfaa2666e8671989f41a7877713a9bc198d6e2615434e56f627e119f5b3132869e7df44eddc0cc3aa25f0d3077f133ac8cf45a89dc1a7b78113bfc119c8b113ed70620100011105243100000000000517fb0d6991a6779a646993464d193234cef34c8d09a0882062010004091302300fdb00001700000000002e0020108400620100001622020000000000605405450620f8c035d44e15089508ddde090e7b9a5db3cc5d87cd08950895208e760fd328100b84206662201306620b0600"
         },
         {
           "opts": {
@@ -3983,7 +3983,7 @@
             "crc": true,
             "legend_copy_every": 0
           },
-          "hex": "4444555001335a04026964046e6f6d650661747469766f0970756e74656767696f01040001020307477574656e746530477574656e746531477574656e746532477574656e746533477574656e746534477574656e746535477574656e746536000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d626021bc54879016101c003000000000000"
+          "hex": "4444555001334804026964046e616d65066163746976650573636f726501040001020307457573657230457573657231457573657232457573657233457573657234457573657235457573657236000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d626021bc54879014f01ae03000000000000"
         },
         {
           "opts": {
@@ -3996,7 +3996,7 @@
             "crc": false,
             "legend_copy_every": 1
           },
-          "hex": "4444555001035a04026964046e6f6d650661747469766f0970756e74656767696f01040001020307477574656e746530477574656e746531477574656e746532477574656e746533477574656e746534477574656e746535477574656e746536000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d62602"
+          "hex": "4444555001034804026964046e616d65066163746976650573636f726501040001020307457573657230457573657231457573657232457573657233457573657234457573657235457573657236000001d7067f649010a0023200009011a1013232029012a202320a019013a301329601029014a4023202009015a50132fa01029016a602321e019017a00132de02029018a1023204009019a20132c20302901aa302323201901ba40132a60402901ca502320600901da601328a0502901ea002324601901f0fa10132ee0502901f10a202320800901f11a30132d20602901f12a402325a01901f13a50132b60702901f14a602320a00901f15a001329a0802901f16a102326e01901f17a20132fe0802901f18a302320c00901f19a40132e20902901f1aa50232820101901f1ba60132c60a02901f1ca002320e00901f1da10132aa0b02901f1ea20232960101901f1fa301328e0c02901f20a402321000901f21a50132f20c02901f22a60232aa0101901f23a00132d60d02901f24a102321200901f25a20132ba0e02901f26a30232be0101901f27a401329e0f02901f28a502321400901f29a60132821002901f2aa00232d20101901f2ba10132e61002901f2ca202321600901f2da30132ca1102901f2ea40232e60101901f2fa50132ae1202901f30a602321800901f31a00132921302901f32a10232fa0101901f33a20132f61302901f34a302321a00901f35a40132da1402901f36a502328e0201901f37a60132be1502901f38a002321c00901f39a10132a21602901f3aa20232a20201901f3ba30132861702901f3ca402321e00901f3da50132ea1702901f3ea60232b60201901f3fa00132ce1802901f40a102322000901f41a20132b21902901f42a30232ca0201901f43a40132961a02901f44a502322200901f45a60132fa1a02901f46a00232de0201901f47a10132de1b02901f48a202322400901f49a30132c21c02901f4aa40232f20201901f4ba50132a61d02901f4ca602322600901f4da001328a1e02901f4ea10232860301901f4fa20132ee1e02901f50a302322800901f51a40132d21f02901f52a502329a0301901f53a60132b62002901f54a002322a00901f55a101329a2102901f56a20232ae0301901f57a30132fe2102901f58a402322c00901f59a50132e22202901f5aa60232c20301901f5ba00132c62302901f5ca102322e00901f5da20132aa2402901f5ea30232d60301901f5fa401328e2502901f60a502323000901f61a60132f22502901f62a00232ea0301901f63a10132d62602"
         },
         {
           "opts": {
@@ -4009,255 +4009,255 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001001d04026964046e6f6d650661747469766f0970756e74656767696f0000000001a30f7f6484001001477574656e74653002020332000084001101477574656e74653102010332320284001201477574656e746532020203320a0184001301477574656e7465330201033296010284001401477574656e74653402020332020084001501477574656e74653502010332fa010284001601477574656e746536020203321e0184001701477574656e74653002010332de020284001801477574656e74653102020332040084001901477574656e74653202010332c2030284001a01477574656e74653302020332320184001b01477574656e74653402010332a6040284001c01477574656e74653502020332060084001d01477574656e746536020103328a050284001e01477574656e74653002020332460184001f0f01477574656e74653102010332ee050284001f1001477574656e74653202020332080084001f1101477574656e74653302010332d2060284001f1201477574656e746534020203325a0184001f1301477574656e74653502010332b6070284001f1401477574656e746536020203320a0084001f1501477574656e746530020103329a080284001f1601477574656e746531020203326e0184001f1701477574656e74653202010332fe080284001f1801477574656e746533020203320c0084001f1901477574656e74653402010332e2090284001f1a01477574656e7465350202033282010184001f1b01477574656e74653602010332c60a0284001f1c01477574656e746530020203320e0084001f1d01477574656e74653102010332aa0b0284001f1e01477574656e7465320202033296010184001f1f01477574656e746533020103328e0c0284001f2001477574656e74653402020332100084001f2101477574656e74653502010332f20c0284001f2201477574656e74653602020332aa010184001f2301477574656e74653002010332d60d0284001f2401477574656e74653102020332120084001f2501477574656e74653202010332ba0e0284001f2601477574656e74653302020332be010184001f2701477574656e746534020103329e0f0284001f2801477574656e74653502020332140084001f2901477574656e7465360201033282100284001f2a01477574656e74653002020332d2010184001f2b01477574656e74653102010332e6100284001f2c01477574656e74653202020332160084001f2d01477574656e74653302010332ca110284001f2e01477574656e74653402020332e6010184001f2f01477574656e74653502010332ae120284001f3001477574656e74653602020332180084001f3101477574656e7465300201033292130284001f3201477574656e74653102020332fa010184001f3301477574656e74653202010332f6130284001f3401477574656e746533020203321a0084001f3501477574656e74653402010332da140284001f3601477574656e746535020203328e020184001f3701477574656e74653602010332be150284001f3801477574656e746530020203321c0084001f3901477574656e74653102010332a2160284001f3a01477574656e74653202020332a2020184001f3b01477574656e7465330201033286170284001f3c01477574656e746534020203321e0084001f3d01477574656e74653502010332ea170284001f3e01477574656e74653602020332b6020184001f3f01477574656e74653002010332ce180284001f4001477574656e74653102020332200084001f4101477574656e74653202010332b2190284001f4201477574656e74653302020332ca020184001f4301477574656e74653402010332961a0284001f4401477574656e74653502020332220084001f4501477574656e74653602010332fa1a0284001f4601477574656e74653002020332de020184001f4701477574656e74653102010332de1b0284001f4801477574656e74653202020332240084001f4901477574656e74653302010332c21c0284001f4a01477574656e74653402020332f2020184001f4b01477574656e74653502010332a61d0284001f4c01477574656e74653602020332260084001f4d01477574656e746530020103328a1e0284001f4e01477574656e7465310202033286030184001f4f01477574656e74653202010332ee1e0284001f5001477574656e74653302020332280084001f5101477574656e74653402010332d21f0284001f5201477574656e746535020203329a030184001f5301477574656e74653602010332b6200284001f5401477574656e746530020203322a0084001f5501477574656e746531020103329a210284001f5601477574656e74653202020332ae030184001f5701477574656e74653302010332fe210284001f5801477574656e746534020203322c0084001f5901477574656e74653502010332e2220284001f5a01477574656e74653602020332c2030184001f5b01477574656e74653002010332c6230284001f5c01477574656e746531020203322e0084001f5d01477574656e74653202010332aa240284001f5e01477574656e74653302020332d6030184001f5f01477574656e746534020103328e250284001f6001477574656e74653502020332300084001f6101477574656e74653602010332f2250284001f6201477574656e74653002020332ea030184001f6301477574656e74653102010332d62602"
+          "hex": "4444555001001904026964046e616d65066163746976650573636f72650000000001db0d7f64840010014575736572300202033200008400110145757365723102010332320284001201457573657232020203320a018400130145757365723302010332960102840014014575736572340202033202008400150145757365723502010332fa010284001601457573657236020203321e018400170145757365723002010332de0202840018014575736572310202033204008400190145757365723202010332c2030284001a0145757365723302020332320184001b0145757365723402010332a6040284001c0145757365723502020332060084001d01457573657236020103328a050284001e0145757365723002020332460184001f0f0145757365723102010332ee050284001f100145757365723202020332080084001f110145757365723302010332d2060284001f1201457573657234020203325a0184001f130145757365723502010332b6070284001f1401457573657236020203320a0084001f1501457573657230020103329a080284001f1601457573657231020203326e0184001f170145757365723202010332fe080284001f1801457573657233020203320c0084001f190145757365723402010332e2090284001f1a014575736572350202033282010184001f1b0145757365723602010332c60a0284001f1c01457573657230020203320e0084001f1d0145757365723102010332aa0b0284001f1e014575736572320202033296010184001f1f01457573657233020103328e0c0284001f200145757365723402020332100084001f210145757365723502010332f20c0284001f220145757365723602020332aa010184001f230145757365723002010332d60d0284001f240145757365723102020332120084001f250145757365723202010332ba0e0284001f260145757365723302020332be010184001f2701457573657234020103329e0f0284001f280145757365723502020332140084001f29014575736572360201033282100284001f2a0145757365723002020332d2010184001f2b0145757365723102010332e6100284001f2c0145757365723202020332160084001f2d0145757365723302010332ca110284001f2e0145757365723402020332e6010184001f2f0145757365723502010332ae120284001f300145757365723602020332180084001f31014575736572300201033292130284001f320145757365723102020332fa010184001f330145757365723202010332f6130284001f3401457573657233020203321a0084001f350145757365723402010332da140284001f3601457573657235020203328e020184001f370145757365723602010332be150284001f3801457573657230020203321c0084001f390145757365723102010332a2160284001f3a0145757365723202020332a2020184001f3b014575736572330201033286170284001f3c01457573657234020203321e0084001f3d0145757365723502010332ea170284001f3e0145757365723602020332b6020184001f3f0145757365723002010332ce180284001f400145757365723102020332200084001f410145757365723202010332b2190284001f420145757365723302020332ca020184001f430145757365723402010332961a0284001f440145757365723502020332220084001f450145757365723602010332fa1a0284001f460145757365723002020332de020184001f470145757365723102010332de1b0284001f480145757365723202020332240084001f490145757365723302010332c21c0284001f4a0145757365723402020332f2020184001f4b0145757365723502010332a61d0284001f4c0145757365723602020332260084001f4d01457573657230020103328a1e0284001f4e014575736572310202033286030184001f4f0145757365723202010332ee1e0284001f500145757365723302020332280084001f510145757365723402010332d21f0284001f5201457573657235020203329a030184001f530145757365723602010332b6200284001f5401457573657230020203322a0084001f5501457573657231020103329a210284001f560145757365723202020332ae030184001f570145757365723302010332fe210284001f5801457573657234020203322c0084001f590145757365723502010332e2220284001f5a0145757365723602020332c2030184001f5b0145757365723002010332c6230284001f5c01457573657231020203322e0084001f5d0145757365723202010332aa240284001f5e0145757365723302020332d6030184001f5f01457573657234020103328e250284001f600145757365723502020332300084001f610145757365723602010332f2250284001f620145757365723002020332ea030184001f630145757365723102010332d62602"
         }
       ]
     },
     {
-      "name": "stringhe-ripetute",
+      "name": "repeated-strings",
       "roots": [
         [
           "list",
           [
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ],
             [
               "str",
-              "rosso"
+              "red"
             ],
             [
               "str",
-              "verde"
+              "green"
             ],
             [
               "str",
-              "blu"
+              "blue"
             ],
             [
               "str",
-              "giallo"
+              "yellow"
             ]
           ]
         ]
@@ -4274,7 +4274,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001021b00000445726f73736f45766572646543626c75466769616c6c6f0000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3"
+          "hex": "4444555001021a0000044372656445677265656e44626c75654679656c6c6f770000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3"
         },
         {
           "opts": {
@@ -4287,7 +4287,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001080000012c02db02030119007f3c45726f73736f45766572646543626c75466769616c6c6f01021101021801021102f105"
+          "hex": "4444555001080000012b02cc02030118007f3c4372656445677265656e44626c75654679656c6c6f77010211010218010211028001"
         },
         {
           "opts": {
@@ -4300,7 +4300,7 @@
             "crc": true,
             "legend_copy_every": 0
           },
-          "hex": "4444555001321b00000445726f73736f45766572646543626c75466769616c6c6f0000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3fc6d33c90122016700000000000000"
+          "hex": "4444555001321a0000044372656445677265656e44626c75654679656c6c6f770000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3fc6d33c90121016600000000000000"
         },
         {
           "opts": {
@@ -4313,7 +4313,7 @@
             "crc": false,
             "legend_copy_every": 1
           },
-          "hex": "4444555001021b00000445726f73736f45766572646543626c75466769616c6c6f0000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3"
+          "hex": "4444555001021a0000044372656445677265656e44626c75654679656c6c6f770000013e7f3ca0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3a0a1a2a3"
         },
         {
           "opts": {
@@ -4326,16 +4326,16 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "444455500100000001db027f3c45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f45726f73736f45766572646543626c75466769616c6c6f"
+          "hex": "444455500100000001cc027f3c4372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f774372656445677265656e44626c75654679656c6c6f77"
         }
       ]
     },
     {
-      "name": "testo-lungo",
+      "name": "long-text",
       "roots": [
         [
           "str",
-          "il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano il gatto dorme sul divano mentre il cane corre nel giardino e la pioggia cade piano "
+          "the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly the cat sleeps on the sofa while the dog runs in the garden and the rain falls softly "
         ]
       ],
       "encodings": [
@@ -4350,7 +4350,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "444455500100000001a31a4fa01a696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20696c20676174746f20646f726d652073756c20646976616e6f206d656e74726520696c2063616e6520636f727265206e656c206769617264696e6f2065206c612070696f676769612063616465207069616e6f20"
+          "hex": "444455500100000001f31a4ff01a7468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c79207468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c7920"
         },
         {
           "opts": {
@@ -4363,7 +4363,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001080000016902a31a0301570114200365036903610467046c046e046f047204630564056d05700574051a064f06730675067606a0062beffe94076e72866af4479ec0caf9a6868cf2c85030d2462aec89301d35e54d022186d53ba6186c91b4d34001021401021f0102140317190b"
+          "hex": "4444555001080000016d02f31a030159004ff01a7468652063617420736c65657073206f6e2074686520736f6661207768696c652074686520646f672072756e7320696e207468652067617264656e20616e6420746865207261696e2066616c6c7320736f66746c792001021401021f01021403d9220c"
         }
       ]
     },
@@ -4452,7 +4452,7 @@
       ]
     },
     {
-      "name": "date-giorno-ora",
+      "name": "date-day-time",
       "roots": [
         [
           "day",
@@ -4505,7 +4505,7 @@
       ]
     },
     {
-      "name": "dec-zero-negativo",
+      "name": "dec-zero-negative",
       "roots": [
         [
           "dec",
@@ -4591,7 +4591,7 @@
       ]
     },
     {
-      "name": "radici-multiple",
+      "name": "multiple-roots",
       "roots": [
         [
           "int",
@@ -4599,7 +4599,7 @@
         ],
         [
           "str",
-          "due"
+          "two"
         ],
         [
           "bool",
@@ -4613,7 +4613,7 @@
           "map",
           [
             [
-              "cinque",
+              "five",
               [
                 "list",
                 [
@@ -4638,7 +4638,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001000b010663696e71756500000000050d11436475650232320181007100"
+          "hex": "4444555001000901046669766500000000050d114374776f0232320181007100"
         },
         {
           "opts": {
@@ -4651,7 +4651,7 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001080b010663696e71756500000000051205030e00d002436475650232013281007100"
+          "hex": "4444555001080901046669766500000000051205030e00d0024374776f0232013281007100"
         },
         {
           "opts": {
@@ -4664,7 +4664,7 @@
             "crc": true,
             "legend_copy_every": 0
           },
-          "hex": "4444555001300b010663696e7175650000000002051143647565501ae571000204023232016222797400010481007100b39055970312021e0229013400000000000000"
+          "hex": "44445550013009010466697665000000000205114374776f0c7fe04d000204023232016222797400010481007100b39055970310021c0227013200000000000000"
         },
         {
           "opts": {
@@ -4677,7 +4677,7 @@
             "crc": false,
             "legend_copy_every": 1
           },
-          "hex": "4444555001000b010663696e71756500000000010111010b010663696e717565000000010443647565010b010663696e717565000000010102010b010663696e7175650000000103323201010b010663696e717565000000010481007100"
+          "hex": "4444555001000901046669766500000000010111010901046669766500000001044374776f0109010466697665000000010102010901046669766500000001033232010109010466697665000000010481007100"
         },
         {
           "opts": {
@@ -4690,46 +4690,46 @@
             "crc": false,
             "legend_copy_every": 0
           },
-          "hex": "4444555001000b010663696e71756500000000050d11436475650232320181007100"
+          "hex": "4444555001000901046669766500000000050d114374776f0232320181007100"
         }
       ]
     }
   ],
   "invalid": [
     {
-      "name": "int-limiti/tronco-4",
+      "name": "int-limits/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "int-limiti/tronco-15",
+      "name": "int-limits/truncated-15",
       "hex": "444455500100000002142fffffffff"
     },
     {
-      "name": "int-limiti/tronco-29",
+      "name": "int-limits/truncated-29",
       "hex": "444455500100000002142fffffffffffffffff7f1fffffffffffffffff"
     },
     {
-      "name": "int-limiti/byte-4",
+      "name": "int-limits/byte-4",
       "hex": "44445550fe00000002142fffffffffffffffff7f1fffffffffffffffff7f"
     },
     {
-      "name": "int-limiti/byte-5",
+      "name": "int-limits/byte-5",
       "hex": "4444555001ff000002142fffffffffffffffff7f1fffffffffffffffff7f"
     },
     {
-      "name": "int-limiti/byte-15",
+      "name": "int-limits/byte-15",
       "hex": "444455500100000002142fffffffff00ffffff7f1fffffffffffffffff7f"
     },
     {
-      "name": "str-unicode/tronco-4",
+      "name": "str-unicode/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "str-unicode/tronco-20",
+      "name": "str-unicode/truncated-20",
       "hex": "4444555001000000011f4f1d63697474c3a020f0"
     },
     {
-      "name": "str-unicode/tronco-40",
+      "name": "str-unicode/truncated-40",
       "hex": "4444555001000000011f4f1d63697474c3a020f09fa68020e28094206e61c3af766520e697a5e69c"
     },
     {
@@ -4745,63 +4745,63 @@
       "hex": "4444555001000000011f4f1d63697474c3a020f060a68020e28094206e61c3af766520e697a5e69cac"
     },
     {
-      "name": "annidamento-6/tronco-4",
+      "name": "nesting-6/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "annidamento-6/tronco-16",
+      "name": "nesting-6/truncated-16",
       "hex": "4444555001090801016b010100000000"
     },
     {
-      "name": "annidamento-6/tronco-32",
+      "name": "nesting-6/truncated-32",
       "hex": "4444555001090801016b010100000000010f07070b00907290729072d00e0000"
     },
     {
-      "name": "annidamento-6/byte-4",
+      "name": "nesting-6/byte-4",
       "hex": "44445550fe090801016b010100000000010f07070b00907290729072d00e000000"
     },
     {
-      "name": "annidamento-6/byte-5",
+      "name": "nesting-6/byte-5",
       "hex": "4444555001f60801016b010100000000010f07070b00907290729072d00e000000"
     },
     {
-      "name": "annidamento-6/byte-16",
+      "name": "nesting-6/byte-16",
       "hex": "4444555001090801016b010100000000fe0f07070b00907290729072d00e000000"
     },
     {
-      "name": "record-ripetuti/tronco-4",
+      "name": "repeated-records/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "record-ripetuti/tronco-303",
-      "hex": "4444555001092204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6d"
+      "name": "repeated-records/truncated-302",
+      "hex": "4444555001091e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8d"
     },
     {
-      "name": "record-ripetuti/tronco-606",
-      "hex": "4444555001092204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6d344c2d38cff5c89efac69c9d444fbd433b16a27391a63ea6261ea867c6b89e3b069cfd5c4feda197ec4ccb634c9d644c5d68cf2d913b350d3a7ae89c7d78ccdb7132ae0d3e75c4f36c0676aa89d0b434ebec627376432e5634fd5913d5b319d1b5138a8d3bbb489d2da8cc7ae261d834cdaa2656d8671989f41a7876f13a9b81989644c0a869cadcc4fc233eb6e2640d3cfba89dbdd8cc1aa25e0d2ff791332d8cf45c89dc1a7b77b13bfbe19c8b513edbb06301000110052431000000005017f986b4c8d33bcd3234c9a3268c991a6779a64684d04410630100030b04302100040fedb000017800000000017800804210630100001622020000000000000445460620c0c039e44f15089508dbde121cfbdc5b67cc5b0f34225422548239b07e9940800c8ca0149122295224454824"
+      "name": "repeated-records/truncated-603",
+      "hex": "4444555001091e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8d544c4d58cff5a89efac69c9d644fbd433b16227391a64eb6262eb867c6b89e3b634e7ebe27f6c0cc16267591a65ec2263ec46796dc4ecd434e9eca271f66333ecc4ccb434f9d713cdb419daaa2742c0d3afb589cddb0cb558d3f56e27ab6e33a36227151a7777113a5b919935c4c5b634cfaa2666e8671989f41a7877713a9bc198d6e2615434e56f627e119f5b3132869e7df44eddc0cc3aa25f0d3077f133ac8cf45a89dc1a7b78113bfc119c8b113ed70620100011105243100000000000517fb0d6991a6779a646993464d193234cef34c8d09a0882062010004091302300fdb00001700000000002e0020108400620100001622020000000000605405450620f8c035d44e15089508ddde090e7b9a5db3cc5d87cd08950895208e760fd328100b84206662201306620b06"
     },
     {
-      "name": "record-ripetuti/byte-4",
-      "hex": "44445550fe092204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6d344c2d38cff5c89efac69c9d444fbd433b16a27391a63ea6261ea867c6b89e3b069cfd5c4feda197ec4ccb634c9d644c5d68cf2d913b350d3a7ae89c7d78ccdb7132ae0d3e75c4f36c0676aa89d0b434ebec627376432e5634fd5913d5b319d1b5138a8d3bbb489d2da8cc7ae261d834cdaa2656d8671989f41a7876f13a9b81989644c0a869cadcc4fc233eb6e2640d3cfba89dbdd8cc1aa25e0d2ff791332d8cf45c89dc1a7b77b13bfbe19c8b513edbb06301000110052431000000005017f986b4c8d33bcd3234c9a3268c991a6779a64684d04410630100030b04302100040fedb000017800000000017800804210630100001622020000000000000445460620c0c039e44f15089508dbde121cfbdc5b67cc5b0f34225422548239b07e9940800c8ca014912229522445482401"
+      "name": "repeated-records/byte-4",
+      "hex": "44445550fe091e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8d544c4d58cff5a89efac69c9d644fbd433b16227391a64eb6262eb867c6b89e3b634e7ebe27f6c0cc16267591a65ec2263ec46796dc4ecd434e9eca271f66333ecc4ccb434f9d713cdb419daaa2742c0d3afb589cddb0cb558d3f56e27ab6e33a36227151a7777113a5b919935c4c5b634cfaa2666e8671989f41a7877713a9bc198d6e2615434e56f627e119f5b3132869e7df44eddc0cc3aa25f0d3077f133ac8cf45a89dc1a7b78113bfc119c8b113ed70620100011105243100000000000517fb0d6991a6779a646993464d193234cef34c8d09a0882062010004091302300fdb00001700000000002e0020108400620100001622020000000000605405450620f8c035d44e15089508ddde090e7b9a5db3cc5d87cd08950895208e760fd328100b84206662201306620b0600"
     },
     {
-      "name": "record-ripetuti/byte-5",
-      "hex": "4444555001f62204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6d344c2d38cff5c89efac69c9d444fbd433b16a27391a63ea6261ea867c6b89e3b069cfd5c4feda197ec4ccb634c9d644c5d68cf2d913b350d3a7ae89c7d78ccdb7132ae0d3e75c4f36c0676aa89d0b434ebec627376432e5634fd5913d5b319d1b5138a8d3bbb489d2da8cc7ae261d834cdaa2656d8671989f41a7876f13a9b81989644c0a869cadcc4fc233eb6e2640d3cfba89dbdd8cc1aa25e0d2ff791332d8cf45c89dc1a7b77b13bfbe19c8b513edbb06301000110052431000000005017f986b4c8d33bcd3234c9a3268c991a6779a64684d04410630100030b04302100040fedb000017800000000017800804210630100001622020000000000000445460620c0c039e44f15089508dbde121cfbdc5b67cc5b0f34225422548239b07e9940800c8ca014912229522445482401"
+      "name": "repeated-records/byte-5",
+      "hex": "4444555001f61e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8d544c4d58cff5a89efac69c9d644fbd433b16227391a64eb6262eb867c6b89e3b634e7ebe27f6c0cc16267591a65ec2263ec46796dc4ecd434e9eca271f66333ecc4ccb434f9d713cdb419daaa2742c0d3afb589cddb0cb558d3f56e27ab6e33a36227151a7777113a5b919935c4c5b634cfaa2666e8671989f41a7877713a9bc198d6e2615434e56f627e119f5b3132869e7df44eddc0cc3aa25f0d3077f133ac8cf45a89dc1a7b78113bfc119c8b113ed70620100011105243100000000000517fb0d6991a6779a646993464d193234cef34c8d09a0882062010004091302300fdb00001700000000002e0020108400620100001622020000000000605405450620f8c035d44e15089508ddde090e7b9a5db3cc5d87cd08950895208e760fd328100b84206662201306620b0600"
     },
     {
-      "name": "record-ripetuti/byte-303",
-      "hex": "4444555001092204026964046e6f6d650661747469766f0970756e74656767696f01040001020300000001b20411ffbf0c0363f703010000ff3592999999999999999999999999999999999990000000007672670600000000000000900000000000000000000000000000890000000009000098000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a602e2706f7229c0e1dddd70aeeeaa1a52f720b511466fedc4e5cb834beae265d83326a898a0d3d6c4ef6706732e44fdd634c1cec4bccf0cc6b513091a7cadc4f267c67f2b89ecb069d5d044bdd08c6d8d3f37227a74433dd644f05434c4d1c4c0d20cbeb7132ee0d3ff5c4f8694678aa89d6b434c6dcb4c2d38cff5c89efac69c9d444fbd433b16a27391a63ea6261ea867c6b89e3b069cfd5c4feda197ec4ccb634c9d644c5d68cf2d913b350d3a7ae89c7d78ccdb7132ae0d3e75c4f36c0676aa89d0b434ebec627376432e5634fd5913d5b319d1b5138a8d3bbb489d2da8cc7ae261d834cdaa2656d8671989f41a7876f13a9b81989644c0a869cadcc4fc233eb6e2640d3cfba89dbdd8cc1aa25e0d2ff791332d8cf45c89dc1a7b77b13bfbe19c8b513edbb06301000110052431000000005017f986b4c8d33bcd3234c9a3268c991a6779a64684d04410630100030b04302100040fedb000017800000000017800804210630100001622020000000000000445460620c0c039e44f15089508dbde121cfbdc5b67cc5b0f34225422548239b07e9940800c8ca014912229522445482401"
+      "name": "repeated-records/byte-302",
+      "hex": "4444555001091e04026964046e616d65066163746976650573636f726501040001020300000001b30411fff70a0362fa03010000ff3592999999999999999999999999999999989990000000007672670700000000000080000000000000000000000000000000890000000000008880000000009009900899909009900889998009900889900000000899999009900889990000090889999009990980989000099980999009999890099009099990099008999880a902e270eff2a9737b79757750d297f945cdede5d5dd888a338566272e5a1a60571336d8ccbaa263834f5b13bda019ccb513f758d30f4312fb443322c44c4469f2b313c9a319fcae27b2d8d3aba4897fa518d91a7e6d44f4e9867badc4f05434c6d3c4c2d40cc0b31336d0d3ff5c4f86a4678aa89d6b034c8dab4c4d58cff5a89efac69c9d644fbd433b16227391a64eb6262eb867c6b89e3b634e7ebe27f6c0cc16267591a65ec2263ec46796dc4ecd434e9eca271f66333ecc4ccb434f9d713cdb419daaa2742c0d3afb589cddb0cb558d3f56e27ab6e33a36227151a7777113a5b919935c4c5b634cfaa2666e8671989f41a7877713a9bc198d6e2615434e56f627e119f5b3132869e7df44eddc0cc3aa25f0d3077f133ac8cf45a89dc1a7b78113bfc119c8b113ed70620100011105243100000000000517fb0d6991a6779a646993464d193234cef34c8d09a0882062010004091302300fdb00001700000000002e0020108400620100001622020000000000605405450620f8c035d44e15089508ddde090e7b9a5db3cc5d87cd08950895208e760fd328100b84206662201306620b0600"
     },
     {
-      "name": "date-tstz/tronco-4",
+      "name": "date-tstz/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "date-tstz/tronco-9",
+      "name": "date-tstz/truncated-9",
       "hex": "444455500100000002"
     },
     {
-      "name": "date-tstz/tronco-18",
+      "name": "date-tstz/truncated-18",
       "hex": "44445550010000000209b180897a9305b109"
     },
     {
@@ -4817,35 +4817,35 @@
       "hex": "444455500100000002f6b180897a9305b10978"
     },
     {
-      "name": "radici-multiple/tronco-4",
+      "name": "multiple-roots/truncated-4",
       "hex": "44445550"
     },
     {
-      "name": "radici-multiple/tronco-19",
-      "hex": "4444555001080b010663696e71756500000000"
+      "name": "multiple-roots/truncated-18",
+      "hex": "444455500108090104666976650000000005"
     },
     {
-      "name": "radici-multiple/tronco-38",
-      "hex": "4444555001080b010663696e71756500000000051205030e00d0024364756502320132810071"
+      "name": "multiple-roots/truncated-36",
+      "hex": "4444555001080901046669766500000000051205030e00d0024374776f02320132810071"
     },
     {
-      "name": "radici-multiple/byte-4",
-      "hex": "44445550fe080b010663696e71756500000000051205030e00d002436475650232013281007100"
+      "name": "multiple-roots/byte-4",
+      "hex": "44445550fe080901046669766500000000051205030e00d0024374776f0232013281007100"
     },
     {
-      "name": "radici-multiple/byte-5",
-      "hex": "4444555001f70b010663696e71756500000000051205030e00d002436475650232013281007100"
+      "name": "multiple-roots/byte-5",
+      "hex": "4444555001f70901046669766500000000051205030e00d0024374776f0232013281007100"
     },
     {
-      "name": "radici-multiple/byte-19",
-      "hex": "4444555001080b010663696e71756500000000fa1205030e00d002436475650232013281007100"
+      "name": "multiple-roots/byte-18",
+      "hex": "444455500108090104666976650000000005ed05030e00d0024374776f0232013281007100"
     },
     {
-      "name": "null/magia-errata",
+      "name": "null/bad-magic",
       "hex": "5844555001000000010100"
     },
     {
-      "name": "vuoto",
+      "name": "empty",
       "hex": ""
     }
   ]

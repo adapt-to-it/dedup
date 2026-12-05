@@ -1,5 +1,5 @@
-// Vettori di conformità deDUP per i binding JavaScript (napi e WebAssembly).
-// Uso: node js_conformance.mjs <modulo> <vectors.json>
+// deDUP conformance vectors for the JavaScript bindings (napi and WebAssembly).
+// Usage: node js_conformance.mjs <module> <vectors.json>
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -9,7 +9,7 @@ const vectorsPath = process.argv[3];
 const m = createRequire(import.meta.url)(path.resolve(modPath));
 const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
 
-// Opzioni che le API dei binding non espongono: con level4 valgono i predefiniti.
+// Options the binding APIs do not expose: with level4 the defaults apply.
 const DEFAULTS = {
   shapes: true, value_refs: true, tokens: true,
   block_roots: 0, index: false, crc: false, legend_copy_every: 0,
@@ -30,12 +30,12 @@ function floatToBits(x) {
 const micros = (s) => Number(BigInt(s) / 1000n);
 const bytes = (hex) => new Uint8Array(Buffer.from(hex, "hex"));
 
-// Interi: number se nel range sicuro, altrimenti BigInt.
+// Integers: number if in the safe range, otherwise BigInt.
 function intJs(b) {
   return b >= -(2n ** 53n - 1n) && b <= 2n ** 53n - 1n ? Number(b) : b;
 }
 
-// Valore tipizzato di fmt -> valore JavaScript in ingresso all'encoder.
+// Typed fmt value -> JavaScript value fed to the encoder.
 function toJs(v) {
   switch (v[0]) {
     case "null": return null;
@@ -52,7 +52,7 @@ function toJs(v) {
   }
 }
 
-// Vero se il valore torna senza perdita dalla rappresentazione JavaScript.
+// True if the value survives the JavaScript representation losslessly.
 function encodable(v) {
   switch (v[0]) {
     case "tstz": case "day": case "time": return false;
@@ -67,7 +67,7 @@ function encodable(v) {
   }
 }
 
-// Confronta il valore decodificato `a` con il valore tipizzato atteso `t`.
+// Compare the decoded value `a` with the expected typed value `t`.
 function check(t, a, where) {
   const fail = () => { throw new Error(`mismatch at ${where || "/"} (expected ${JSON.stringify(t)})`); };
   switch (t[0]) {

@@ -1,10 +1,10 @@
-//! Decodifica diretta del livello 4: valori costruiti dalle colonne, senza ricomporre i byte di §6.
+//! Direct decoding of level 4: values built from the columns, without reassembling the §6 bytes.
 use super::{check_consumed, open, Sink, UnpackSink, Walker, MAX_DEPTH};
 use crate::decode::{value_at, Scope};
 use crate::value::{Date, Error, Value};
 use crate::wire::{dec_float_value, Reader};
 
-/// Come `unpack` seguito dalla lettura di §6, in una sola passata.
+/// Like `unpack` followed by reading §6, in a single pass.
 pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], scope: &Scope) -> Result<Vec<Value>, Error> {
     let (sink, count) = open(packed)?;
     let mut w = Walker::new(sink, shape_lens);
@@ -17,14 +17,14 @@ pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], sco
 }
 
 impl Walker<'_, UnpackSink> {
-    /// Un valore (§6) letto dal flusso logico `stream`.
+    /// A value (§6) read from logical stream `stream`.
     fn build(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
         let tag = self.peek(stream)?;
         let (ty, low) = (tag >> 4, tag & 0x0F);
-        // numeri con marcatore e float: il tag si consuma qui, il payload viene dai piani
+        // numbers with a marker, and floats: the tag is consumed here, the payload comes from the planes
         match ty {
             0xD => {
                 self.sink.get(stream)?;
@@ -40,11 +40,11 @@ impl Walker<'_, UnpackSink> {
             }
             _ => {}
         }
-        // gli altri tag stanno per intero nel flusso: li legge `value_at`
+        // the other tags sit entirely in the stream: `value_at` reads them
         self.leaf(stream, depth, scope)
     }
 
-    /// Il prossimo byte del flusso logico `stream`, senza consumarlo.
+    /// The next byte of logical stream `stream`, without consuming it.
     fn peek(&self, stream: usize) -> Result<u8, Error> {
         let p = self.phys(stream)?;
         let s = self.sink.streams.get(p).ok_or(Error::BadBlock)?;
@@ -54,7 +54,7 @@ impl Walker<'_, UnpackSink> {
         Ok(self.sink.hist[s.start])
     }
 
-    /// Flusso fisico del flusso logico `stream` (vuota la mappa = identità).
+    /// Physical stream of logical stream `stream` (empty map = identity).
     fn phys(&self, stream: usize) -> Result<usize, Error> {
         if self.sink.map.is_empty() {
             Ok(stream)
@@ -63,13 +63,13 @@ impl Walker<'_, UnpackSink> {
         }
     }
 
-    /// Capacità per `n` elementi letti dal flusso logico `stream`: ognuno ne consuma almeno un byte.
+    /// Capacity for `n` elements read from logical stream `stream`: each consumes at least one byte.
     fn cap(&self, stream: usize, n: u64) -> usize {
         let left = self.phys(stream).ok().and_then(|p| self.sink.streams.get(p)).map_or(0, |s| s.len());
         usize::try_from(n).map_or(left, |n| n.min(left))
     }
 
-    /// Valore con tutta la codifica nel flusso: `value_at` legge dalla parte ancora da leggere.
+    /// Value whose whole encoding is in the stream: `value_at` reads from the part still unread.
     fn leaf(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
         let p = self.phys(stream)?;
         let range = self.sink.streams.get_mut(p).ok_or(Error::BadBlock)?;
@@ -79,7 +79,7 @@ impl Walker<'_, UnpackSink> {
         Ok(v)
     }
 
-    /// `D0`/`D1`: int o data UTC, con gli stessi aggiornamenti di `marker`.
+    /// `D0`/`D1`: int or UTC date, with the same updates as `marker`.
     fn marker_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
         match tag & 0x0F {
             0 => {
@@ -100,7 +100,7 @@ impl Walker<'_, UnpackSink> {
         }
     }
 
-    /// `30`/`31`: payload byte `k` dal piano `p(stream, k)`, come in `value`.
+    /// `30`/`31`: payload byte `k` from plane `p(stream, k)`, as in `value`.
     fn float_value(&mut self, stream: usize, low: u8) -> Result<Value, Error> {
         let mut buf = [0u8; 8];
         let n = if low == 0 { 4 } else { 8 };
@@ -115,7 +115,7 @@ impl Walker<'_, UnpackSink> {
         }
     }
 
-    /// `32`: scala dal flusso, mantissa come delta nei piani, come `dec_float`.
+    /// `32`: scale from the stream, mantissa as a delta in the planes, as in `dec_float`.
     fn dec_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
         let prec = self.prec_dec.get(stream);
         let s = self.sink.get(stream)?;
@@ -124,7 +124,7 @@ impl Walker<'_, UnpackSink> {
         dec_float_value(m, s).map(Value::Float).ok_or(Error::BadTag(tag))
     }
 
-    /// `7` lista, `8` mappa libera, `9` oggetto con forma: figli letti come in `value`.
+    /// `7` list, `8` free map, `9` object with shape: children read as in `value`.
     fn container(&mut self, stream: usize, ty: u8, low: u8, depth: usize, scope: &Scope) -> Result<Value, Error> {
         match ty {
             0x7 => {

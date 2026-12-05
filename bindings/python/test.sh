@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compila il modulo Python nel .venv del progetto ed esegue i test di round-trip.
+# Build the Python module into the project's .venv and run the round-trip tests.
 set -e
 cd "$(dirname "$0")/../.."
 export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1

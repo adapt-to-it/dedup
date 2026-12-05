@@ -1,4 +1,4 @@
-//! deDUP — prototipo v0 del formato descritto in SPEC.md.
+//! deDUP — v0 prototype of the format described in SPEC.md.
 pub mod value;
 pub mod wire;
 pub mod tokens;

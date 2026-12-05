@@ -1,7 +1,7 @@
 #!/bin/sh
-# Costruisce i pacchetti distribuibili in dist/: wheel Python, pacchetti npm Node e WebAssembly.
-# Su Apple Silicon compila per apple-m1 invece che per la CPU di questa macchina,
-# così i binari girano su tutti i Mac M (vedi .cargo/config.toml).
+# Build the distributable packages in dist/: Python wheel, Node and WebAssembly npm packages.
+# On Apple Silicon, build for apple-m1 instead of this machine's CPU,
+# so the binaries run on every M-series Mac (see .cargo/config.toml).
 set -e
 cd "$(dirname "$0")/.."
 rm -rf dist && mkdir -p dist

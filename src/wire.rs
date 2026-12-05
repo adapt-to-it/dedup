@@ -1,4 +1,4 @@
-//! Primitive di codifica (SPEC §3): varint LEB128, zigzag, byte di tag.
+//! Encoding primitives (SPEC §3): LEB128 varint, zigzag, tag byte.
 use crate::value::{Error, PARAM_EXT};
 
 pub fn put_varint(out: &mut Vec<u8>, mut v: u64) {
@@ -13,16 +13,16 @@ pub fn put_zvarint(out: &mut Vec<u8>, v: i64) {
     put_varint(out, ((v << 1) ^ (v >> 63)) as u64);
 }
 
-/// Potenze di 10 esatte in f64 (10^0 … 10^22).
+/// Exact powers of 10 in f64 (10^0 … 10^22).
 pub const POW10: [f64; 23] = [
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16,
     1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 ];
 
-/// Massima mantissa di un float decimale (SPEC §6.6): 2^53, rappresentabile esattamente.
+/// Maximum mantissa of a decimal float (SPEC §6.6): 2^53, exactly representable.
 pub const DEC_FLOAT_MAX_M: u64 = 1 << 53;
 
-/// Valore di un float decimale (SPEC §6.6). Esatto perché m e 10^s sono esatti in f64.
+/// Value of a decimal float (SPEC §6.6). Exact because m and 10^s are exact in f64.
 pub fn dec_float_value(m: i64, s: u8) -> Option<f64> {
     if m.unsigned_abs() > DEC_FLOAT_MAX_M || s as usize >= POW10.len() {
         return None;
@@ -30,14 +30,14 @@ pub fn dec_float_value(m: i64, s: u8) -> Option<f64> {
     Some(m as f64 / POW10[s as usize])
 }
 
-/// Decimale più corto che rilegge esattamente `f`: (mantissa, scala). None se non rientra in §6.6.
+/// Shortest decimal that reads back exactly as `f`: (mantissa, scale). None if it does not fit §6.6.
 pub fn dec_float(f: f64) -> Option<(i64, u8)> {
     if !f.is_finite() || (f == 0.0 && f.is_sign_negative()) {
         return None;
     }
-    // scala minima s con m = round(f·10^s) esatto. Per |f·10^s| < 2^41 l'errore del
-    // prodotto è < 2^-11, quindi m è l'unico intero candidato; oltre, la forma decimale
-    // non è più corta degli 8 byte binari e si rinuncia.
+    // minimum scale s with m = round(f·10^s) exact. For |f·10^s| < 2^41 the error of the
+    // product is < 2^-11, so m is the only candidate integer; beyond that, the decimal form
+    // is no shorter than the 8 binary bytes and is abandoned.
     for (s, &p) in POW10.iter().enumerate() {
         let x = f * p;
         if !(x.abs() < (1u64 << 41) as f64) {
@@ -55,7 +55,7 @@ pub fn varint_len(v: u64) -> usize {
     (64 - (v | 1).leading_zeros() as usize + 6) / 7
 }
 
-/// Scrive il tag `ty<<4 | param`, con varint se `param >= 15`.
+/// Writes the tag `ty<<4 | param`, with a varint if `param >= 15`.
 pub fn put_tag(out: &mut Vec<u8>, ty: u8, param: u64) {
     if param < PARAM_EXT as u64 {
         out.push(ty << 4 | param as u8);
@@ -65,7 +65,7 @@ pub fn put_tag(out: &mut Vec<u8>, ty: u8, param: u64) {
     }
 }
 
-/// Byte occupati da un tag con quel parametro.
+/// Bytes taken by a tag with that parameter.
 pub fn tag_len(param: u64) -> usize {
     if param < PARAM_EXT as u64 { 1 } else { 1 + varint_len(param) }
 }
@@ -110,12 +110,12 @@ impl<'a> Reader<'a> {
         let u = self.varint()?;
         Ok(((u >> 1) as i64) ^ -((u & 1) as i64))
     }
-    /// Legge un byte di tag: (tipo, 4 bit bassi).
+    /// Reads a tag byte: (type, low 4 bits).
     pub fn tag(&mut self) -> Result<(u8, u8), Error> {
         let b = self.u8()?;
         Ok((b >> 4, b & 0x0F))
     }
-    /// Risolve il parametro: diretto se < 15, altrimenti varint.
+    /// Resolves the parameter: direct if < 15, otherwise a varint.
     pub fn param(&mut self, low: u8) -> Result<u64, Error> {
         if low < PARAM_EXT { Ok(low as u64) } else { self.varint() }
     }
@@ -125,7 +125,7 @@ impl<'a> Reader<'a> {
 mod dec_float_tests {
     use super::*;
 
-    /// Algoritmo precedente: cifre più corte via formattazione testuale.
+    /// Previous algorithm: shortest digits via text formatting.
     fn reference(f: f64) -> Option<(i64, u8)> {
         if !f.is_finite() || (f == 0.0 && f.is_sign_negative()) {
             return None;
@@ -157,10 +157,10 @@ mod dec_float_tests {
         let mut vals = vec![0.0, 1.0, -1.0, 0.1, 0.3, 100.0, 1e22, 1e-22, 123.456, -65.61361699999998, 5e-324, f64::MAX];
         for _ in 0..200_000 {
             let r = next();
-            vals.push(f64::from_bits(r)); // bit casuali
+            vals.push(f64::from_bits(r)); // random bits
             let digits = (r % 9) as i32;
             let m = ((r >> 20) % 10i64.pow(1 + (r % 12) as u32) as u64) as f64;
-            vals.push(if r & 1 == 0 { m } else { -m } / 10f64.powi(digits)); // decimali brevi
+            vals.push(if r & 1 == 0 { m } else { -m } / 10f64.powi(digits)); // short decimals
         }
         for f in vals {
             let got = dec_float(f);

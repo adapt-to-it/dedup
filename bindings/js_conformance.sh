@@ -1,5 +1,5 @@
 #!/bin/sh
-# Verifica i binding Node e WebAssembly sugli stessi vettori di conformità.
+# Check the Node and WebAssembly bindings against the same conformance vectors.
 set -e
 cd "$(dirname "$0")/.."
 node bindings/node/build.mjs > /dev/null

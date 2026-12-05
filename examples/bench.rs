@@ -1,7 +1,7 @@
-//! Benchmark deDUP contro JSON, JSON+gzip, JSON+zstd, MessagePack.
+//! Benchmark: deDUP against JSON, JSON+gzip, JSON+zstd and MessagePack.
 //!
-//! Uso: `cargo run --release --example bench -- [--quick] [--corpus <cartella>]`
-//! Stampa una tabella su stdout e scrive `bench_results.md` nella radice del crate.
+//! Usage: `cargo run --release --example bench -- [--quick] [--corpus <dir>]`
+//! Prints a table to stdout and writes `bench_results.md` in the crate root.
 use std::env;
 use std::fs;
 use std::hint::black_box;
@@ -26,7 +26,7 @@ const STATUS: &[&str] = &["active", "suspended", "pending", "closed"];
 const ROLES: &[&str] = &["admin", "editor", "viewer", "guest"];
 const DOMAINS: &[&str] = &["example.com", "mail.test", "corp.example", "inbox.test", "web.example"];
 const ORDER_STATUS: &[&str] = &["new", "paid", "shipped", "delivered", "returned"];
-/// (singolare, plurale, femminile)
+/// (singular, plural, feminine)
 const NOUNS: &[(&str, &str, bool)] = &[
     ("prodotto", "prodotti", false),
     ("confezione", "confezioni", true),
@@ -35,7 +35,7 @@ const NOUNS: &[(&str, &str, bool)] = &[
     ("set", "set", false),
     ("kit", "kit", false),
 ];
-/// (maschile singolare, femminile singolare, maschile plurale, femminile plurale)
+/// (masculine singular, feminine singular, masculine plural, feminine plural)
 const ADJS: &[(&str, &str, &str, &str)] = &[
     ("attivo", "attiva", "attivi", "attive"),
     ("ecologico", "ecologica", "ecologici", "ecologiche"),
@@ -70,7 +70,7 @@ const TEMPLATES: &[&str] = &[
     "Session {id} expired",
 ];
 
-/// PRNG xorshift64*, seme fisso: i dataset sono riproducibili senza il crate `rand`.
+/// xorshift64* PRNG with a fixed seed: datasets are reproducible without the `rand` crate.
 struct Rng(u64);
 
 impl Rng {
@@ -83,7 +83,7 @@ impl Rng {
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     }
 
-    /// Intero in `lo..=hi`.
+    /// Integer in `lo..=hi`.
     fn range(&mut self, lo: u64, hi: u64) -> u64 {
         lo + self.next() % (hi - lo + 1)
     }
@@ -104,7 +104,7 @@ impl Rng {
         self.range(100, 20000) as f64 / 100.0
     }
 
-    /// Data-ora ISO 8601 in UTC, come stringa.
+    /// ISO 8601 UTC date-time, as a string.
     fn iso(&mut self) -> String {
         let year = self.pick(&[2024u32, 2025, 2026]);
         let month = self.range(1, 12);
@@ -209,14 +209,14 @@ pub fn logs(n: usize) -> Vec<Json> {
         .collect()
 }
 
-/// Converte un valore JSON nel modello di deDUP: interi in Int, altri numeri in Float, oggetti con ordine delle chiavi.
+/// Converts a JSON value to the deDUP model: integers to Int, other numbers to Float, objects keeping key order.
 pub fn to_dedup(v: &Json) -> Value {
     match v {
         Json::Null => Value::Null,
         Json::Bool(b) => Value::Bool(*b),
         Json::Number(n) => match n.as_i64() {
             Some(i) => Value::Int(i),
-            None => Value::Float(n.as_f64().expect("numero JSON finito")),
+            None => Value::Float(n.as_f64().expect("finite JSON number")),
         },
         Json::String(s) => match iso_utc_micros(s) {
             Some(us) => Value::Date(dedup::Date::Timestamp(us)),
@@ -227,7 +227,7 @@ pub fn to_dedup(v: &Json) -> Value {
     }
 }
 
-/// "YYYY-MM-DDTHH:MM:SSZ" → microsecondi UTC dall'epoch; None se non è esattamente quella forma.
+/// "YYYY-MM-DDTHH:MM:SSZ" → UTC microseconds since the epoch; None if it is not exactly that form.
 fn iso_utc_micros(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
@@ -241,7 +241,7 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 59 {
         return None;
     }
-    // Giorni dal 1970-01-01 (algoritmo days_from_civil di H. Hinnant).
+    // Days since 1970-01-01 (H. Hinnant's days_from_civil algorithm).
     let y2 = if mo <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -268,7 +268,7 @@ fn median(mut xs: Vec<f64>) -> f64 {
     xs[xs.len() / 2]
 }
 
-/// Mediana in millisecondi di `runs` esecuzioni di `f`.
+/// Median in milliseconds over `runs` executions of `f`.
 fn time<R>(runs: usize, mut f: impl FnMut() -> R) -> f64 {
     let mut ms = Vec::with_capacity(runs);
     for _ in 0..runs {
@@ -280,7 +280,7 @@ fn time<R>(runs: usize, mut f: impl FnMut() -> R) -> f64 {
     median(ms)
 }
 
-/// Restituisce (byte codificati, ms di encode, ms di decode).
+/// Returns (encoded bytes, encode ms, decode ms).
 fn measure<T>(runs: usize, enc: impl Fn() -> Vec<u8>, dec: impl Fn(&[u8]) -> T) -> (usize, f64, f64) {
     let bytes = enc();
     let enc_ms = time(runs, || enc());
@@ -302,12 +302,12 @@ fn row(dataset: &'static str, format: &'static str, m: (usize, f64, f64)) -> Row
 
 fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> Vec<Row> {
     let opts = EncodeOptions::default();
-    // Roundtrip deDUP: la decodifica deve restituire esattamente i dati originali.
+    // deDUP roundtrip: decoding must return exactly the original data.
     let back = dedup::decode(&dedup::encode(roots, &opts)).expect("decode deDUP");
-    assert!(back == roots, "roundtrip deDUP diverso sul dataset {name}");
+    assert!(back == roots, "deDUP roundtrip differs on dataset {name}");
     let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
     let back = dedup::decode(&dedup::encode(roots, &l4)).expect("decode deDUP L4");
-    assert!(back == roots, "roundtrip deDUP L4 diverso sul dataset {name}");
+    assert!(back == roots, "deDUP L4 roundtrip differs on dataset {name}");
 
     vec![
         row(
@@ -365,13 +365,13 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
     ]
 }
 
-/// Dimensione in percentuale rispetto al JSON dello stesso dataset.
+/// Size as a percentage of the JSON of the same dataset.
 fn pct_vs_json(rows: &[Row], r: &Row) -> f64 {
     let base = rows
         .iter()
         .find(|x| x.dataset == r.dataset && x.format == "JSON")
         .map(|x| x.bytes)
-        .expect("riga JSON presente");
+        .expect("JSON row present");
     r.bytes as f64 * 100.0 / base as f64
 }
 
@@ -382,14 +382,14 @@ fn main() {
     let corpus = env::args().skip_while(|a| a != "--corpus").nth(1);
     let mut rows = Vec::new();
     if let Some(dir) = &corpus {
-        // Ogni file del corpus è un dataset; .ndjson = una radice per riga.
-        let mut files: Vec<_> = fs::read_dir(dir).expect("cartella corpus").filter_map(|e| e.ok()).map(|e| e.path()).collect();
+        // Each corpus file is a dataset; .ndjson = one root per line.
+        let mut files: Vec<_> = fs::read_dir(dir).expect("corpus directory").filter_map(|e| e.ok()).map(|e| e.path()).collect();
         files.sort();
         for path in files {
             let name: &'static str = Box::leak(path.file_stem().unwrap().to_string_lossy().into_owned().into_boxed_str());
-            let text = fs::read_to_string(&path).expect("lettura file corpus");
+            let text = fs::read_to_string(&path).expect("read corpus file");
             let (doc, roots) = if path.extension().is_some_and(|e| e == "ndjson") {
-                let recs: Vec<Json> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).expect("riga NDJSON")).collect();
+                let recs: Vec<Json> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).expect("NDJSON line")).collect();
                 let roots = recs.iter().map(to_dedup).collect();
                 (Json::Array(recs), roots)
             } else {
@@ -424,7 +424,7 @@ fn main() {
     }
 
     let mode = if quick { " (--quick)" } else { "" };
-    let mut md = if corpus.is_some() { format!("# deDUP benchmark sul corpus simdjson-data\n\nTempi: mediana di {runs} esecuzioni.\n\n") } else { format!(
+    let mut md = if corpus.is_some() { format!("# deDUP benchmark on the simdjson-data corpus\n\nTimings are the median of {runs} run(s).\n\n") } else { format!(
         "# deDUP benchmark\n\nN = {n} records per dataset, timings are the median of {runs} run(s){mode}.\n\n"
     ) };
     md.push_str("| dataset | format | bytes | % vs JSON | encode ms | decode ms |\n");
@@ -442,6 +442,6 @@ fn main() {
     }
     let out = if corpus.is_some() { "bench_corpus.md" } else { "bench_results.md" };
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(out);
-    fs::write(&path, md).expect("scrittura bench_results.md");
-    println!("\nscritto {}", path.display());
+    fs::write(&path, md).expect("write benchmark results");
+    println!("\nwrote {}", path.display());
 }

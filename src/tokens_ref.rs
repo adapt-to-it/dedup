@@ -1,33 +1,33 @@
-//! Riferimento congelato del tokenizer v0 (solo test): l'implementazione ottimizzata deve dare lo stesso vocabolario e le stesse parti.
+//! Frozen reference of the v0 tokenizer (test only): the optimized implementation must produce the same vocabulary and the same parts.
 use ahash::AHashMap;
 use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
-    /// Indice nel `Vocab::tokens`.
+    /// Index into `Vocab::tokens`.
     Token(u32),
-    /// Intervallo di byte della stringa originale da scrivere letterale.
+    /// Byte range of the original string to write literally.
     Lit(Range<usize>),
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Vocab {
-    /// Token ordinati per numero di usi decrescente.
+    /// Tokens sorted by descending number of uses.
     pub tokens: Vec<String>,
-    /// Token → posizione in `tokens`.
+    /// Token → position in `tokens`.
     index: AHashMap<String, u32>,
-    /// Lunghezza massima, in byte, di un token.
+    /// Maximum length of a token, in bytes.
     max_len: usize,
 }
 
-/// `strings`: stringhe distinte con il numero di occorrenze nel messaggio.
+/// `strings`: distinct strings with their number of occurrences in the message.
 pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     let mut sorted: Vec<&str> = strings.iter().map(|(s, _)| *s).collect();
     sorted.sort_unstable();
     sorted.dedup();
 
-    // Candidati (a): pezzi tra confini naturali di ogni stringa.
-    // Candidati (b): prefisso comune di vicini nella lista ordinata, se ≥ 3 byte.
+    // Candidates (a): pieces between natural boundaries of each string.
+    // Candidates (b): common prefix of neighbors in the sorted list, if ≥ 3 bytes.
     let mut candidates: AHashMap<&str, u64> = AHashMap::new();
     for (s, _) in strings {
         for piece in pieces(s) {
@@ -41,8 +41,8 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         }
     }
 
-    // Usi: per ogni stringa, ogni candidato compare alle sue posizioni
-    // (pezzi o prefissi) e vi contribuisce una sola volta con le sue occorrenze.
+    // Uses: for each string, each candidate appears at its positions
+    // (pieces or prefixes) and contributes once there with its occurrences.
     for (s, count) in strings {
         let cnt = u64::from(*count);
         let mut occ = pieces(s);
@@ -84,7 +84,7 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     }
 }
 
-/// Pezzi alfanumerici di `s`, separati da punteggiatura, spazi, cambi di caso e passaggi lettera/cifra.
+/// Alphanumeric pieces of `s`, separated by punctuation, spaces, case changes and letter/digit transitions.
 fn pieces(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -110,14 +110,14 @@ fn pieces(s: &str) -> Vec<&str> {
     out
 }
 
-/// Aggiunge `seg` solo se non è vuoto e inizia con un carattere alfanumerico.
+/// Adds `seg` only if it is non-empty and starts with an alphanumeric character.
 fn push_piece<'a>(out: &mut Vec<&'a str>, seg: &'a str) {
     if seg.chars().next().is_some_and(char::is_alphanumeric) {
         out.push(seg);
     }
 }
 
-/// Prefisso comune di `a` e `b`, arretrato al confine di carattere più vicino.
+/// Common prefix of `a` and `b`, moved back to the nearest character boundary.
 fn common_prefix<'a>(a: &'a str, b: &str) -> &'a str {
     let mut n = a.bytes().zip(b.bytes()).take_while(|(x, y)| x == y).count();
     while n > 0 && !(a.is_char_boundary(n) && b.is_char_boundary(n)) {
@@ -127,13 +127,13 @@ fn common_prefix<'a>(a: &'a str, b: &str) -> &'a str {
 }
 
 impl Vocab {
-    /// Parti che, concatenate, ricostruiscono `s`.
+    /// Parts that, concatenated, rebuild `s`.
     pub fn tokenize(&self, s: &str) -> Vec<Part> {
         let mut parts = Vec::new();
         let mut lit: Option<usize> = None;
         let mut i = 0;
         while i < s.len() {
-            // Token più lungo che inizia in `i`, su confini di carattere.
+            // Longest token starting at `i`, on character boundaries.
             let hi = s.len().min(i + self.max_len);
             let found = (i + 1..=hi).rev().find_map(|j| {
                 s.get(i..j)
@@ -165,8 +165,8 @@ impl Vocab {
 mod tests {
     use super::*;
 
-    /// Ricostruisce la stringa dalle parti, come farebbe il lettore.
-    fn ricostruisci(v: &Vocab, s: &str, parts: &[Part]) -> String {
+    /// Rebuilds the string from the parts, as the reader would.
+    fn rebuild(v: &Vocab, s: &str, parts: &[Part]) -> String {
         parts
             .iter()
             .map(|p| match p {
@@ -177,36 +177,36 @@ mod tests {
     }
 
     #[test]
-    fn varianti_condividono_un_token() {
+    fn variants_share_a_token() {
         let strings = [("attivo", 3), ("attiva", 3), ("attivi", 3), ("attività", 3)];
         let v = build_vocab(&strings);
         for (s, _) in strings {
             match v.tokenize(s).first() {
                 Some(Part::Token(id)) => assert!(v.tokens[*id as usize].len() >= 5),
-                other => panic!("primo pezzo inatteso per {s}: {other:?}"),
+                other => panic!("unexpected first piece for {s}: {other:?}"),
             }
         }
     }
 
     #[test]
-    fn ricostruzione_con_caratteri_multibyte() {
+    fn rebuild_with_multibyte_chars() {
         let strings = [("città", 3), ("cittadina", 3), ("cittadini", 3), ("🙂 città 🙂", 1)];
         let v = build_vocab(&strings);
         for s in ["città", "🙂 città 🙂", "ç🙂ab", ""] {
             let parts = v.tokenize(s);
-            assert_eq!(ricostruisci(&v, s, &parts), s);
+            assert_eq!(rebuild(&v, s, &parts), s);
         }
         assert!(v.tokenize("").is_empty());
     }
 
     #[test]
-    fn stringa_singola_non_produce_token() {
+    fn single_string_yields_no_token() {
         let v = build_vocab(&[("ciao", 1)]);
         assert!(v.tokens.is_empty());
     }
 
     #[test]
-    fn stesso_input_stessi_token() {
+    fn same_input_same_tokens() {
         let strings = [("attivo", 3), ("attiva", 3), ("attivi", 3), ("attività", 3)];
         let a = build_vocab(&strings);
         let b = build_vocab(&strings);

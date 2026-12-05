@@ -1,5 +1,5 @@
-//! Vettori di conformità (conformance/README.md): decodifica, codifica e rifiuto.
-//! Legge `conformance/vectors.json` senza usare il generatore.
+//! Conformance vectors (conformance/README.md): decoding, encoding and rejection.
+//! Reads `conformance/vectors.json` without using the generator.
 use std::fs;
 use std::path::Path;
 
@@ -8,12 +8,12 @@ use serde_json::Value as Json;
 
 fn load() -> Json {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("conformance").join("vectors.json");
-    let text = fs::read_to_string(&path).expect("lettura conformance/vectors.json");
-    serde_json::from_str(&text).expect("JSON di conformance/vectors.json")
+    let text = fs::read_to_string(&path).expect("read conformance/vectors.json");
+    serde_json::from_str(&text).expect("JSON of conformance/vectors.json")
 }
 
 fn text(j: &Json) -> &str {
-    j.as_str().expect("stringa")
+    j.as_str().expect("string")
 }
 
 fn unhex(s: &str) -> Vec<u8> {
@@ -28,21 +28,21 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn parse(j: &Json) -> Value {
-    let a = j.as_array().expect("valore tipizzato");
+    let a = j.as_array().expect("typed value");
     match text(&a[0]) {
         "null" => Value::Null,
         "bool" => Value::Bool(a[1].as_bool().expect("bool")),
         "int" => Value::Int(text(&a[1]).parse().expect("int")),
         "float" => {
-            let bits = u64::from_str_radix(text(&a[1]), 16).expect("bit del float");
+            let bits = u64::from_str_radix(text(&a[1]), 16).expect("float bits");
             Value::Float(f64::from_bits(bits))
         }
         "str" => Value::Str(text(&a[1]).to_string()),
         "bytes" => Value::Bytes(unhex(text(&a[1]))),
-        "list" => Value::List(a[1].as_array().expect("lista").iter().map(parse).collect()),
+        "list" => Value::List(a[1].as_array().expect("list").iter().map(parse).collect()),
         "map" => Value::Map(
             a[1].as_array()
-                .expect("mappa")
+                .expect("map")
                 .iter()
                 .map(|p| (text(&p[0]).to_string(), parse(&p[1])))
                 .collect(),
@@ -56,9 +56,9 @@ fn parse(j: &Json) -> Value {
         "time" => Value::Date(Date::Time(text(&a[1]).parse().expect("time"))),
         "dec" => Value::Decimal(Decimal {
             mantissa: text(&a[1]).parse().expect("mantissa"),
-            scale: a[2].as_u64().expect("scala") as u32,
+            scale: a[2].as_u64().expect("scale") as u32,
         }),
-        t => panic!("tipo sconosciuto: {t}"),
+        t => panic!("unknown type: {t}"),
     }
 }
 
@@ -77,7 +77,7 @@ fn options(o: &Json) -> EncodeOptions {
     }
 }
 
-/// Uguaglianza con i float per bit (-0.0 ≠ 0.0, NaN uguale a sé stesso con gli stessi bit).
+/// Equality with floats compared by bits (-0.0 != 0.0, NaN equals itself with the same bits).
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Float(x), Value::Float(y)) => x.to_bits() == y.to_bits(),
@@ -92,7 +92,7 @@ fn same(a: &Value, b: &Value) -> bool {
 }
 
 #[test]
-fn decodifica_e_codifica() {
+fn decode_and_encode() {
     let doc = load();
     assert_eq!(doc["format"].as_u64(), Some(0));
     for case in doc["cases"].as_array().expect("cases") {
@@ -106,21 +106,21 @@ fn decodifica_e_codifica() {
             let got = decode(&bytes).unwrap_or_else(|e| panic!("{name}: decode {e:?}"));
             assert!(
                 got.len() == roots.len() && got.iter().zip(&roots).all(|(a, b)| same(a, b)),
-                "{name} {opts:?}: decode diversa dalle radici"
+                "{name} {opts:?}: decode differs from the roots"
             );
 
-            assert_eq!(hex(&encode(&roots, &opts)), hex_s, "{name} {opts:?}: encode diversa");
+            assert_eq!(hex(&encode(&roots, &opts)), hex_s, "{name} {opts:?}: encode differs");
         }
     }
 }
 
 #[test]
-fn rifiuto() {
+fn rejection() {
     let doc = load();
     let invalid = doc["invalid"].as_array().expect("invalid");
     assert!(!invalid.is_empty());
     for v in invalid {
         let name = text(&v["name"]);
-        assert!(decode(&unhex(text(&v["hex"]))).is_err(), "{name}: deve essere rifiutato");
+        assert!(decode(&unhex(text(&v["hex"]))).is_err(), "{name}: must be rejected");
     }
 }

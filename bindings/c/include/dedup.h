@@ -1,16 +1,16 @@
 /*
- * deDUP — interfaccia C (SPEC.md).
+ * deDUP — C interface (SPEC.md).
  *
- * Scrittura a eventi: si apre un dd_writer, si emettono valori, liste e mappe
- * annidate; ogni valore completo al livello più esterno è una radice.
- * Lettura a eventi: dd_reader restituisce un evento alla volta, nello stesso ordine.
+ * Event-based writing: open a dd_writer and emit values, lists and nested
+ * maps; every complete value at the outermost level is a root.
+ * Event-based reading: dd_reader returns one event at a time, in the same order.
  *
- * Convenzioni:
- * - le funzioni int restituiscono DD_OK (0) o un codice DD_ERR_* negativo;
- * - stringhe e chiavi sono UTF-8 con lunghezza esplicita, senza terminatore;
- * - i puntatori in dd_event restano validi fino a dd_reader_free;
- * - il buffer di dd_writer_finish si libera con dd_buf_free;
- * - nessuna funzione lascia propagare un panic: diventa DD_ERR_INTERNAL.
+ * Conventions:
+ * - int functions return DD_OK (0) or a negative DD_ERR_* code;
+ * - strings and keys are UTF-8 with an explicit length, no terminator;
+ * - pointers in dd_event stay valid until dd_reader_free;
+ * - the buffer from dd_writer_finish is freed with dd_buf_free;
+ * - no function lets a panic propagate: it becomes DD_ERR_INTERNAL.
  */
 #ifndef DEDUP_H
 #define DEDUP_H
@@ -24,69 +24,69 @@ extern "C" {
 
 enum {
     DD_OK = 0,
-    DD_ERR_ARG = -1,      /* puntatore nullo o argomento non valido */
-    DD_ERR_STATE = -2,    /* evento fuori posto: valore in mappa senza chiave, fine sbagliata, contenitori aperti */
-    DD_ERR_UTF8 = -3,     /* stringa o chiave non UTF-8 */
-    DD_ERR_DECODE = -4,   /* messaggio non valido */
-    DD_ERR_INTERNAL = -5  /* errore interno (panic intercettato) */
+    DD_ERR_ARG = -1,      /* null pointer or invalid argument */
+    DD_ERR_STATE = -2,    /* event out of place: map value without a key, wrong end, open containers */
+    DD_ERR_UTF8 = -3,     /* string or key is not UTF-8 */
+    DD_ERR_DECODE = -4,   /* invalid message */
+    DD_ERR_INTERNAL = -5  /* internal error (panic caught) */
 };
 
-/* Testo statico che descrive un codice. Mai NULL. */
+/* Static text describing a code. Never NULL. */
 const char *dd_error_message(int code);
 
-/* ---- Scrittura ---- */
+/* ---- Writing ---- */
 
 typedef struct dd_writer dd_writer;
 
 dd_writer *dd_writer_new(void);
-void dd_writer_free(dd_writer *w); /* accetta NULL */
+void dd_writer_free(dd_writer *w); /* accepts NULL */
 
 int dd_null(dd_writer *w);
-int dd_bool(dd_writer *w, int value);                 /* 0 = false, altro = true */
+int dd_bool(dd_writer *w, int value);                 /* 0 = false, anything else = true */
 int dd_int(dd_writer *w, int64_t value);
 int dd_float(dd_writer *w, double value);
 int dd_str(dd_writer *w, const char *s, size_t len);
 int dd_bytes(dd_writer *w, const uint8_t *data, size_t len);
-int dd_timestamp(dd_writer *w, int64_t micros);       /* microsecondi UTC dall'epoch */
+int dd_timestamp(dd_writer *w, int64_t micros);       /* UTC microseconds since the epoch */
 int dd_timestamp_tz(dd_writer *w, int64_t micros, int32_t offset_min);
-int dd_day(dd_writer *w, int32_t days);               /* giorni dal 1970-01-01 */
-int dd_time(dd_writer *w, uint64_t micros);           /* microsecondi dalla mezzanotte */
-/* Decimale mantissa · 10^-scale; mantissa i128 in complemento a due: (hi << 64) | lo. */
+int dd_day(dd_writer *w, int32_t days);               /* days since 1970-01-01 */
+int dd_time(dd_writer *w, uint64_t micros);           /* microseconds since midnight */
+/* Decimal mantissa · 10^-scale; the i128 mantissa in two's complement: (hi << 64) | lo. */
 int dd_decimal(dd_writer *w, int64_t hi, uint64_t lo, uint32_t scale);
 
 int dd_list_begin(dd_writer *w);
 int dd_list_end(dd_writer *w);
 int dd_map_begin(dd_writer *w);
-int dd_key(dd_writer *w, const char *k, size_t len);  /* obbligatoria prima di ogni valore in mappa */
+int dd_key(dd_writer *w, const char *k, size_t len);  /* required before every value in a map */
 int dd_map_end(dd_writer *w);
 
 /*
- * Codifica le radici emesse finora. level4 != 0 attiva il livello 4.
- * In caso di successo *out e *out_len descrivono un buffer da liberare con dd_buf_free,
- * e il writer torna vuoto, riutilizzabile. Con contenitori aperti o chiave pendente:
- * DD_ERR_STATE e nessun buffer.
+ * Encode the roots emitted so far. level4 != 0 enables level 4.
+ * On success *out and *out_len describe a buffer to free with dd_buf_free,
+ * and the writer is left empty, ready for reuse. With open containers or a pending key:
+ * DD_ERR_STATE and no buffer.
  */
 int dd_writer_finish(dd_writer *w, int level4, uint8_t **out, size_t *out_len);
-void dd_buf_free(uint8_t *buf, size_t len); /* accetta NULL */
+void dd_buf_free(uint8_t *buf, size_t len); /* accepts NULL */
 
-/* ---- Lettura ---- */
+/* ---- Reading ---- */
 
 typedef enum {
     DD_EV_NULL = 1,
-    DD_EV_BOOL,          /* i: 0 o 1 */
+    DD_EV_BOOL,          /* i: 0 or 1 */
     DD_EV_INT,           /* i */
     DD_EV_FLOAT,         /* f */
     DD_EV_STR,           /* data, len */
     DD_EV_BYTES,         /* data, len */
-    DD_EV_LIST_BEGIN,    /* len: numero di elementi */
+    DD_EV_LIST_BEGIN,    /* len: number of elements */
     DD_EV_LIST_END,
-    DD_EV_MAP_BEGIN,     /* len: numero di coppie */
+    DD_EV_MAP_BEGIN,     /* len: number of pairs */
     DD_EV_KEY,           /* data, len */
     DD_EV_MAP_END,
-    DD_EV_TIMESTAMP,     /* i: microsecondi UTC */
-    DD_EV_TIMESTAMP_TZ,  /* i: microsecondi UTC, n: offset in minuti */
-    DD_EV_DAY,           /* i: giorni */
-    DD_EV_TIME,          /* i: microsecondi dalla mezzanotte */
+    DD_EV_TIMESTAMP,     /* i: UTC microseconds */
+    DD_EV_TIMESTAMP_TZ,  /* i: UTC microseconds, n: offset in minutes */
+    DD_EV_DAY,           /* i: days */
+    DD_EV_TIME,          /* i: microseconds since midnight */
     DD_EV_DECIMAL        /* i: hi, u: lo, n: scale */
 } dd_event_type;
 
@@ -102,11 +102,11 @@ typedef struct {
 
 typedef struct dd_reader dd_reader;
 
-/* Decodifica tutto il messaggio; i byte di ingresso non servono più dopo la chiamata. */
+/* Decode the whole message; the input bytes are no longer needed after the call. */
 int dd_reader_new(const uint8_t *data, size_t len, dd_reader **out);
-void dd_reader_free(dd_reader *r); /* accetta NULL */
+void dd_reader_free(dd_reader *r); /* accepts NULL */
 
-/* Prossimo evento: 1 = *ev riempito, 0 = fine delle radici, < 0 = errore. */
+/* Next event: 1 = *ev filled, 0 = end of roots, < 0 = error. */
 int dd_next(dd_reader *r, dd_event *ev);
 
 #ifdef __cplusplus

@@ -1,9 +1,9 @@
-//! Binding napi (Node.js): stessa API e stessa mappatura del binding WebAssembly (vedi bindings/js_cases.mjs).
+//! napi binding (Node.js): same API and same mapping as the WebAssembly binding (see bindings/js_cases.mjs).
 use dedup::{Date, Decimal, EncodeOptions, Value};
 use napi::{Env, Error, JsBigInt, JsBoolean, JsBuffer, JsFunction, JsNumber, JsObject, JsUnknown, NapiRaw, NapiValue, Result, ValueType};
 use napi_derive::napi;
 
-/// Interi sicuri in JS: fuori da questo intervallo un intero esce come BigInt.
+/// Safe integers in JS: outside this range an integer comes out as a BigInt.
 const MAX_SAFE: f64 = 9007199254740991.0;
 const MAX_SAFE_I: i64 = 9007199254740991;
 
@@ -11,19 +11,19 @@ fn bad(msg: &str) -> Error {
     Error::from_reason(msg.to_string())
 }
 
-/// Opzioni `{ level4?: boolean }`; assenti o `undefined` significano livello 4 (predefinito).
+/// Options `{ level4?: boolean }`; absent or `undefined` means level 4 (the default).
 fn entropy_opt(opts: JsUnknown) -> Result<bool> {
     match opts.get_type()? {
         ValueType::Undefined | ValueType::Null => return Ok(true),
         ValueType::Object => {}
-        _ => return Err(bad("opts deve essere un oggetto")),
+        _ => return Err(bad("opts must be an object")),
     }
     let obj = opts.coerce_to_object()?;
     let v = obj.get_named_property::<JsUnknown>("level4")?;
     match v.get_type()? {
         ValueType::Undefined => Ok(true),
         ValueType::Boolean => Ok(v.coerce_to_bool()?.get_value()?),
-        _ => Err(bad("level4 deve essere un booleano")),
+        _ => Err(bad("level4 must be a boolean")),
     }
 }
 
@@ -38,7 +38,7 @@ fn to_value(env: &Env, v: JsUnknown) -> Result<Value> {
         ValueType::Boolean => Value::Bool(v.coerce_to_bool()?.get_value()?),
         ValueType::Number => {
             let n = v.coerce_to_number()?.get_double()?;
-            // Interi sicuri e non -0 diventano Int; il resto (frazioni, NaN, infiniti, -0) Float.
+            // Safe integers other than -0 become Int; everything else (fractions, NaN, infinities, -0) becomes Float.
             let int = n.fract() == 0.0 && n.abs() <= MAX_SAFE && !(n == 0.0 && n.is_sign_negative());
             if int {
                 Value::Int(n as i64)
@@ -51,12 +51,12 @@ fn to_value(env: &Env, v: JsUnknown) -> Result<Value> {
             let big = unsafe { JsBigInt::from_raw(env.raw(), v.raw())? };
             let (i, lossless) = big.get_i64()?;
             if !lossless {
-                return Err(bad("BigInt fuori dall'intervallo i64"));
+                return Err(bad("BigInt out of i64 range"));
             }
             Value::Int(i)
         }
         ValueType::Object => return object_to_value(env, v),
-        _ => return Err(bad("tipo non supportato: funzioni e simboli")),
+        _ => return Err(bad("unsupported type: functions and symbols")),
     })
 }
 
@@ -64,7 +64,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
     if v.is_date()? {
         let ms = v.coerce_to_number()?.get_double()?;
         if ms.is_nan() {
-            return Err(bad("Date non valida"));
+            return Err(bad("invalid Date"));
         }
         return Ok(Value::Date(Date::Timestamp((ms as i64) * 1000)));
     }
@@ -85,7 +85,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
         return Ok(Value::List(out));
     }
     if is_map(env, &obj)? {
-        // Map: si itera con entries(); le chiavi devono essere stringhe.
+        // Map: iterate with entries(); keys must be strings.
         let entries_fn: JsFunction = obj.get_named_property("entries")?;
         let no_this: Option<&JsObject> = Some(&obj);
         let iter = entries_fn.call_without_args(no_this)?.coerce_to_object()?;
@@ -99,7 +99,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
             let pair = res.get_named_property::<JsUnknown>("value")?.coerce_to_object()?;
             let key = pair.get_element::<JsUnknown>(0)?;
             if key.get_type()? != ValueType::String {
-                return Err(bad("chiave di Map non stringa"));
+                return Err(bad("Map key is not a string"));
             }
             let key = key.coerce_to_string()?.into_utf8()?.into_owned()?;
             let val = to_value(env, pair.get_element::<JsUnknown>(1)?)?;
@@ -107,7 +107,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
         }
         return Ok(Value::Map(out));
     }
-    // Oggetto: proprietà proprie enumerabili, come Object.entries.
+    // Object: own enumerable properties, like Object.entries.
     let names = obj.get_property_names()?;
     let n = names.get_array_length()?;
     let mut fields: Vec<(String, JsUnknown)> = Vec::with_capacity(n as usize);
@@ -116,7 +116,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
         let val = obj.get_named_property::<JsUnknown>(&k)?;
         fields.push((k, val));
     }
-    // Decimale: esattamente le chiavi mantissa (bigint) e scale (number).
+    // Decimal: exactly the keys mantissa (bigint) and scale (number).
     if fields.len() == 2 {
         let mi = fields.iter().position(|(k, _)| k == "mantissa");
         let si = fields.iter().position(|(k, _)| k == "scale");
@@ -126,13 +126,13 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
             if mv.get_type()? == ValueType::BigInt && sv.get_type()? == ValueType::Number {
                 let scale = unsafe { JsNumber::from_raw(env.raw(), sv.raw())? }.get_double()?;
                 if scale.fract() != 0.0 || scale < 0.0 || scale > u32::MAX as f64 {
-                    return Err(bad("scale del decimale non valida"));
+                    return Err(bad("invalid decimal scale"));
                 }
                 let mut big = unsafe { JsBigInt::from_raw(env.raw(), mv.raw())? };
-                // Conversione a mano da segno + parole: get_i128 di napi 2 segnala
-                // overflow su i128::MIN perché nega dopo aver costruito il valore.
+                // Manual conversion from sign + words: napi 2's get_i128 reports
+                // overflow on i128::MIN because it negates after building the value.
                 let (neg, words) = big.get_words()?;
-                let range = || bad("mantissa del decimale fuori dall'intervallo i128");
+                let range = || bad("decimal mantissa out of i128 range");
                 if words.iter().skip(2).any(|&w| w != 0) {
                     return Err(range());
                 }
@@ -160,8 +160,8 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
     Ok(Value::Map(out))
 }
 
-/// Proprietà propria enumerabile: defineProperty, così "__proto__" resta una chiave normale.
-/// Object.defineProperty restituisce l'oggetto, che torna al chiamante.
+/// Own enumerable property via defineProperty, so "__proto__" stays a normal key.
+/// Object.defineProperty returns the object, which goes back to the caller.
 fn put(env: &Env, obj: JsObject, key: &str, val: JsUnknown) -> Result<JsObject> {
     let object_ctor = env.get_global()?.get_named_property::<JsUnknown>("Object")?.coerce_to_object()?;
     let define: JsFunction = object_ctor.get_named_property("defineProperty")?;
@@ -227,7 +227,7 @@ fn to_js(env: &Env, v: &Value) -> Result<JsUnknown> {
 
 fn decode_roots(data: JsUnknown) -> Result<Vec<Value>> {
     if !data.is_buffer()? {
-        return Err(bad("decode: atteso un Uint8Array"));
+        return Err(bad("decode: expected a Uint8Array"));
     }
     let buf: JsBuffer = data.try_into()?;
     let bytes = buf.into_value()?;
@@ -241,18 +241,18 @@ fn encode_roots(env: &Env, roots: &[Value], opts: JsUnknown) -> Result<JsBuffer>
     Ok(env.create_buffer_with_data(bytes)?.into_raw())
 }
 
-/// Codifica un valore come messaggio con una sola radice.
+/// Encode a value as a message with a single root.
 #[napi(js_name = "encode")]
 pub fn encode(env: Env, value: JsUnknown, opts: JsUnknown) -> Result<JsBuffer> {
     let v = to_value(&env, value)?;
     encode_roots(&env, std::slice::from_ref(&v), opts)
 }
 
-/// Codifica un array di valori come radici di un unico messaggio.
+/// Encode an array of values as the roots of a single message.
 #[napi(js_name = "encodeMany")]
 pub fn encode_many(env: Env, array: JsUnknown, opts: JsUnknown) -> Result<JsBuffer> {
     if !array.is_array()? {
-        return Err(bad("encodeMany: atteso un array"));
+        return Err(bad("encodeMany: expected an array"));
     }
     let arr = array.coerce_to_object()?;
     let len = arr.get_array_length()?;
@@ -263,17 +263,17 @@ pub fn encode_many(env: Env, array: JsUnknown, opts: JsUnknown) -> Result<JsBuff
     encode_roots(&env, &roots, opts)
 }
 
-/// Decodifica un messaggio con una sola radice.
+/// Decode a message with a single root.
 #[napi(js_name = "decode")]
 pub fn decode(env: Env, data: JsUnknown) -> Result<JsUnknown> {
     let roots = decode_roots(data)?;
     if roots.len() != 1 {
-        return Err(bad("decode: il messaggio deve avere una sola radice"));
+        return Err(bad("decode: the message must have a single root"));
     }
     to_js(&env, &roots[0])
 }
 
-/// Decodifica un messaggio in un array con tutte le radici.
+/// Decode a message into an array of all its roots.
 #[napi(js_name = "decodeMany")]
 pub fn decode_many(env: Env, data: JsUnknown) -> Result<JsObject> {
     let roots = decode_roots(data)?;

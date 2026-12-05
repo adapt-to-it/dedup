@@ -1,4 +1,4 @@
-//! Contributo di riferimenti e token per file del corpus (L4). Uso: `cargo run --release --example ablation -- corpus`
+//! Profiling helper: repeated encoding of one corpus file (L4). Usage: `cargo run --release --example prof -- corpus/semanticscholar-corpus.json [repetitions]`
 use dedup::{encode, EncodeOptions, Value};
 use serde_json::Value as Json;
 use std::time::Instant;
@@ -9,7 +9,7 @@ fn to_dedup(v: &Json) -> Value {
         Json::Bool(b) => Value::Bool(*b),
         Json::Number(n) => match n.as_i64() {
             Some(i) => Value::Int(i),
-            None => Value::Float(n.as_f64().expect("numero JSON finito")),
+            None => Value::Float(n.as_f64().expect("finite JSON number")),
         },
         Json::String(s) => match iso_utc_micros(s) {
             Some(us) => Value::Date(dedup::Date::Timestamp(us)),
@@ -20,7 +20,7 @@ fn to_dedup(v: &Json) -> Value {
     }
 }
 
-/// "YYYY-MM-DDTHH:MM:SSZ" → microsecondi UTC dall'epoch; None se non è esattamente quella forma.
+/// "YYYY-MM-DDTHH:MM:SSZ" → UTC microseconds since the epoch; None if it is not exactly that form.
 fn iso_utc_micros(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
@@ -34,7 +34,7 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 59 {
         return None;
     }
-    // Giorni dal 1970-01-01 (algoritmo days_from_civil di H. Hinnant).
+    // Days since 1970-01-01 (H. Hinnant's days_from_civil algorithm).
     let y2 = if mo <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -45,8 +45,7 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
 }
 
 
-/// Profilo: codifica ripetuta di un file con le opzioni del livello 4.
-/// Uso: `cargo run --release --example prof -- corpus/semanticscholar-corpus.json [ripetizioni]`
+/// Profile: repeatedly encode a file with the level-4 options.
 fn main() {
     let p = std::path::PathBuf::from(std::env::args().nth(1).expect("file"));
     let reps: usize = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(5);
@@ -60,6 +59,6 @@ fn main() {
     for _ in 0..reps {
         let t = Instant::now();
         let b = encode(&roots, &o);
-        eprintln!("{} byte in {:.0} ms", b.len(), t.elapsed().as_secs_f64() * 1e3);
+        eprintln!("{} bytes in {:.0} ms", b.len(), t.elapsed().as_secs_f64() * 1e3);
     }
 }

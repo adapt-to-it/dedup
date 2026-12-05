@@ -1,9 +1,9 @@
 "use strict";
-// Carica l'addon compilato per la piattaforma corrente.
+// Load the addon built for the current platform.
 const name = `dedup.${process.platform}-${process.arch}.node`;
 try {
   module.exports = require(`./${name}`);
 } catch (e) {
-  throw new Error(`deDUP: addon ${name} non disponibile per questa piattaforma (${e.message}). ` +
-    "Compilalo con `npm run build` (serve Rust) oppure usa il pacchetto WebAssembly.");
+  throw new Error(`deDUP: addon ${name} not available for this platform (${e.message}). ` +
+    "Build it with `npm run build` (requires Rust) or use the WebAssembly package.");
 }

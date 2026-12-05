@@ -1,4 +1,4 @@
-"""deDUP: codifica e decodifica di dati strutturati nel formato deDUP v1."""
+"""deDUP: encode and decode structured data in the deDUP v1 format."""
 
 import datetime
 import decimal
@@ -21,13 +21,13 @@ Value = Union[
 Buffer = Union[bytes, bytearray, memoryview]
 
 def encode(obj: Value, level4: bool = True) -> bytes:
-    """Codifica un valore come messaggio deDUP con una sola radice."""
+    """Encode a value as a deDUP message with a single root."""
 
 def encode_many(objs: Sequence[Value], level4: bool = True) -> bytes:
-    """Codifica più radici in un solo messaggio (la legenda è condivisa)."""
+    """Encode several roots in one message (the legend is shared)."""
 
 def decode(data: Buffer) -> Value:
-    """Decodifica un messaggio con una sola radice. ValueError se non valido."""
+    """Decode a message with a single root. Raises ValueError if invalid."""
 
 def decode_many(data: Buffer) -> list[Value]:
-    """Decodifica tutte le radici di un messaggio."""
+    """Decode all the roots of a message."""

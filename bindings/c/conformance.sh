@@ -1,5 +1,5 @@
 #!/bin/sh
-# Verifica l'interfaccia C sui vettori di conformità (forma piatta vectors.txt).
+# Check the C interface against the conformance vectors (flat form, vectors.txt).
 set -e
 cd "$(dirname "$0")/../.."
 cargo build -q --release -p dedup-c

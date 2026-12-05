@@ -1,5 +1,5 @@
 #!/bin/sh
-# Esegue la conformità su tutte le implementazioni: Rust, Python, Node, WebAssembly, C.
+# Run conformance on all implementations: Rust, Python, Node, WebAssembly, C.
 set -e
 cd "$(dirname "$0")/.."
 sh conformance/test.sh

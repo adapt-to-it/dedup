@@ -1,4 +1,4 @@
-/* Conformità dell'interfaccia C: vettori di conformance/vectors.txt (forma piatta). */
+/* C interface conformance: vectors from conformance/vectors.txt (flat form). */
 #include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
@@ -8,14 +8,14 @@
 
 #include "dedup.h"
 
-_Static_assert(sizeof(double) == sizeof(uint64_t), "double a 64 bit");
+_Static_assert(sizeof(double) == sizeof(uint64_t), "double is 64 bits");
 
 typedef struct {
     dd_event_type type;
     int64_t i;      /* bool, int, timestamp, day, time, decimal hi */
     uint64_t u;     /* decimal lo */
-    uint64_t bits;  /* float, confronto bit per bit */
-    int32_t n;      /* offset tz in minuti, scala decimale */
+    uint64_t bits;  /* float, compared bit for bit */
+    int32_t n;      /* tz offset in minutes, decimal scale */
     uint8_t *data;  /* str, bytes, key */
     size_t len;
 } expect_t;
@@ -52,7 +52,7 @@ typedef struct {
 } suite_t;
 
 static void oom(void) {
-    fputs("memoria esaurita\n", stderr);
+    fputs("out of memory\n", stderr);
     exit(1);
 }
 
@@ -77,7 +77,7 @@ static char *copy_str(const char *s) {
     return p;
 }
 
-/* Legge una riga di qualunque lunghezza, senza il fine riga. Restituisce 1, 0 a fine file, -1 se errore. */
+/* Read a line of any length, without the line ending. Returns 1, 0 at end of file, -1 on error. */
 static int read_line(FILE *f, char **buf, size_t *cap) {
     if (!*buf) {
         *cap = 1 << 16;
@@ -103,7 +103,7 @@ static int read_line(FILE *f, char **buf, size_t *cap) {
     return 1;
 }
 
-/* Divide la riga in token separati da spazi. Restituisce il numero di token, -1 se troppi. */
+/* Split the line into whitespace-separated tokens. Returns the token count, -1 if too many. */
 static int tokens(char *s, char **tok, int max) {
     int n = 0;
     for (;;) {
@@ -146,7 +146,7 @@ static int hex_val(char c) {
     return -1;
 }
 
-/* Esadecimale in byte. "-" indica una sequenza vuota. Il risultato non è mai NULL. */
+/* Hex to bytes. "-" means an empty sequence. The result is never NULL. */
 static int hex_bytes(const char *s, uint8_t **out, size_t *len) {
     size_t n = strcmp(s, "-") == 0 ? 0 : strlen(s);
     if (n % 2) return 0;
@@ -234,7 +234,7 @@ static expect_t *push_ev(case_t *c) {
     return &c->evs[c->nevs++];
 }
 
-/* enc <8 flag> <hex>: si registra la riga; codificabile solo con flag 1 1 1 x 0 0 0 0. */
+/* enc <8 flags> <hex>: the line is recorded; encodable only with flags 1 1 1 x 0 0 0 0. */
 static int parse_enc(char **tok, int nt, case_t *c, size_t line) {
     int64_t fl[8];
     uint8_t *bytes = NULL;
@@ -263,7 +263,7 @@ static int load(FILE *f, suite_t *s, const char *path) {
     for (;;) {
         int got = read_line(f, &buf, &cap);
         if (got < 0) {
-            fprintf(stderr, "%s: errore di lettura\n", path);
+            fprintf(stderr, "%s: read error\n", path);
             err = 1;
             break;
         }
@@ -297,13 +297,13 @@ static int load(FILE *f, suite_t *s, const char *path) {
             ok = 0;
         }
         if (!ok) {
-            fprintf(stderr, "%s:%zu: riga non valida\n", path, line);
+            fprintf(stderr, "%s:%zu: invalid line\n", path, line);
             err = 1;
             break;
         }
     }
     if (!err && cur) {
-        fprintf(stderr, "%s: caso '%s' senza end\n", path, cur->name);
+        fprintf(stderr, "%s: case '%s' without end\n", path, cur->name);
         err = 1;
     }
     free(buf);
@@ -346,13 +346,13 @@ static int check_decode(const case_t *c, const enc_t *en) {
     dd_event ev;
     int rc = dd_reader_new(en->bytes, en->len, &r);
     if (rc != DD_OK) {
-        fprintf(stderr, "caso %s (riga %zu): dd_reader_new %d\n", c->name, en->line, rc);
+        fprintf(stderr, "case %s (line %zu): dd_reader_new %d\n", c->name, en->line, rc);
         return 0;
     }
     for (size_t k = 0; k < c->nevs; k++) {
         rc = dd_next(r, &ev);
         if (rc != 1 || !same_event(&c->evs[k], &ev)) {
-            fprintf(stderr, "caso %s (riga %zu): evento %zu diverso (rc %d)\n", c->name, en->line, k, rc);
+            fprintf(stderr, "case %s (line %zu): event %zu differs (rc %d)\n", c->name, en->line, k, rc);
             dd_reader_free(r);
             return 0;
         }
@@ -360,7 +360,7 @@ static int check_decode(const case_t *c, const enc_t *en) {
     rc = dd_next(r, &ev);
     dd_reader_free(r);
     if (rc != 0) {
-        fprintf(stderr, "caso %s (riga %zu): eventi in eccesso (rc %d)\n", c->name, en->line, rc);
+        fprintf(stderr, "case %s (line %zu): extra events (rc %d)\n", c->name, en->line, rc);
         return 0;
     }
     return 1;
@@ -396,12 +396,12 @@ static int check_encode(const case_t *c, const enc_t *en) {
     size_t outlen = 0;
     dd_writer *w = dd_writer_new();
     if (!w) {
-        fprintf(stderr, "caso %s: dd_writer_new fallito\n", c->name);
+        fprintf(stderr, "case %s: dd_writer_new failed\n", c->name);
         return 0;
     }
     for (size_t k = 0; k < c->nevs; k++) {
         if (write_event(w, &c->evs[k]) != DD_OK) {
-            fprintf(stderr, "caso %s (riga %zu): scrittura evento %zu fallita\n", c->name, en->line, k);
+            fprintf(stderr, "case %s (line %zu): writing event %zu failed\n", c->name, en->line, k);
             dd_writer_free(w);
             return 0;
         }
@@ -409,16 +409,16 @@ static int check_encode(const case_t *c, const enc_t *en) {
     int rc = dd_writer_finish(w, en->level4, &out, &outlen);
     dd_writer_free(w);
     if (rc != DD_OK) {
-        fprintf(stderr, "caso %s (riga %zu): dd_writer_finish %d\n", c->name, en->line, rc);
+        fprintf(stderr, "case %s (line %zu): dd_writer_finish %d\n", c->name, en->line, rc);
         return 0;
     }
     int same = outlen == en->len && (outlen == 0 || memcmp(out, en->bytes, outlen) == 0);
-    if (!same) fprintf(stderr, "caso %s (riga %zu): codifica diversa\n", c->name, en->line);
+    if (!same) fprintf(stderr, "case %s (line %zu): encoding differs\n", c->name, en->line);
     dd_buf_free(out, outlen);
     return same;
 }
 
-/* Un ingresso non valido deve essere rifiutato da dd_reader_new o da un dd_next. */
+/* Invalid input must be rejected by dd_reader_new or by a dd_next. */
 static int check_invalid(const invalid_t *v) {
     dd_reader *r = NULL;
     dd_event ev;
@@ -447,11 +447,11 @@ static int run(const suite_t *s) {
     for (size_t k = 0; k < s->ninvalid; k++) {
         const invalid_t *v = &s->invalids[k];
         if (!check_invalid(v)) {
-            fprintf(stderr, "invalido accettato: %s (riga %zu)\n", v->name, v->line);
+            fprintf(stderr, "invalid input accepted: %s (line %zu)\n", v->name, v->line);
             return 0;
         }
     }
-    printf("casi %zu, decodifiche %zu, codifiche %zu, invalidi %zu\n",
+    printf("cases %zu, decoded %zu, encoded %zu, invalid %zu\n",
            s->ncases, ndec, nenc, s->ninvalid);
     puts("c conformance: ok");
     return 1;
@@ -476,7 +476,7 @@ static void free_suite(suite_t *s) {
 
 int main(int argc, char **argv) {
     if (argc != 2) {
-        fprintf(stderr, "uso: %s conformance/vectors.txt\n", argv[0]);
+        fprintf(stderr, "usage: %s conformance/vectors.txt\n", argv[0]);
         return 1;
     }
     FILE *f = fopen(argv[1], "rb");

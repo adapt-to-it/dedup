@@ -1,4 +1,4 @@
-/** Valori rappresentabili in deDUP v1. */
+/** Values representable in deDUP v1. */
 export type Value =
   | null
   | boolean
@@ -12,22 +12,22 @@ export type Value =
   | { [key: string]: Value }
   | Map<string, Value>;
 
-/** Decimale esatto: valore = mantissa × 10^-scale. */
+/** Exact decimal: value = mantissa × 10^-scale. */
 export interface Decimal {
   mantissa: bigint;
   scale: number;
 }
 
 export interface EncodeOptions {
-  /** Colonne per tipo e compressione entropica. Predefinito: true. */
+  /** Typed columns and entropy coding. Default: true. */
   level4?: boolean;
 }
 
-/** Codifica un valore come messaggio con una sola radice. */
+/** Encode a value as a message with a single root. */
 export function encode(value: Value, opts?: EncodeOptions): Buffer;
-/** Codifica più radici in un messaggio con una legenda condivisa. */
+/** Encode several roots in one message with a shared legend. */
 export function encodeMany(values: Value[], opts?: EncodeOptions): Buffer;
-/** Decodifica un messaggio con una sola radice; lancia un Error se non è valido. */
+/** Decode a message with a single root; throws an Error if it is invalid. */
 export function decode(data: Uint8Array): Value;
-/** Decodifica tutte le radici di un messaggio. */
+/** Decode all the roots of a message. */
 export function decodeMany(data: Uint8Array): Value[];

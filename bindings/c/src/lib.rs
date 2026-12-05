@@ -1,4 +1,4 @@
-//! Interfaccia C di deDUP (vedi include/dedup.h).
+//! C interface for deDUP (see include/dedup.h).
 use std::ffi::{c_char, c_int};
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
@@ -13,43 +13,43 @@ const DD_ERR_UTF8: c_int = -3;
 const DD_ERR_DECODE: c_int = -4;
 const DD_ERR_INTERNAL: c_int = -5;
 
-// ---- Utilità ----
+// ---- Utilities ----
 
-/// Esegue `f` intercettando i panic: in quel caso restituisce `fallback`.
+/// Run `f`, catching panics: in that case return `fallback`.
 fn guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
     panic::catch_unwind(AssertUnwindSafe(f)).unwrap_or(fallback)
 }
 
-/// Byte da un puntatore con lunghezza; NULL è ammesso solo con lunghezza 0.
+/// Bytes from a pointer and length; NULL is allowed only with length 0.
 fn raw_bytes<'a>(p: *const u8, len: usize) -> Option<&'a [u8]> {
     if p.is_null() {
         return if len == 0 { Some(&[]) } else { None };
     }
-    // SAFETY: il chiamante garantisce che p punti a len byte validi.
+    // SAFETY: the caller guarantees that p points to len valid bytes.
     Some(unsafe { slice::from_raw_parts(p, len) })
 }
 
-// ---- Messaggi ----
+// ---- Messages ----
 
 #[no_mangle]
 pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
     let msg: &[u8] = match code {
-        DD_OK => b"nessun errore\0",
-        DD_ERR_ARG => b"puntatore nullo o argomento non valido\0",
-        DD_ERR_STATE => b"evento fuori posto\0",
-        DD_ERR_UTF8 => b"stringa o chiave non UTF-8\0",
-        DD_ERR_DECODE => b"messaggio non valido\0",
-        DD_ERR_INTERNAL => b"errore interno\0",
-        _ => b"codice di errore sconosciuto\0",
+        DD_OK => b"no error\0",
+        DD_ERR_ARG => b"null pointer or invalid argument\0",
+        DD_ERR_STATE => b"event out of place\0",
+        DD_ERR_UTF8 => b"string or key is not UTF-8\0",
+        DD_ERR_DECODE => b"invalid message\0",
+        DD_ERR_INTERNAL => b"internal error\0",
+        _ => b"unknown error code\0",
     };
     msg.as_ptr() as *const c_char
 }
 
-// ---- Scrittura ----
+// ---- Writing ----
 
 enum Frame {
     List(Vec<Value>),
-    /// Coppie completate e chiave in attesa del valore.
+    /// Completed pairs and the key awaiting its value.
     Map(Vec<(String, Value)>, Option<String>),
 }
 
@@ -59,7 +59,7 @@ pub struct DdWriter {
 }
 
 impl DdWriter {
-    /// Il livello più esterno accetta un valore se è radice, lista, o mappa con chiave pendente.
+    /// The innermost level accepts a value if it is a root, a list, or a map with a pending key.
     fn accepts(&self) -> bool {
         match self.stack.last() {
             Some(Frame::Map(_, key)) => key.is_some(),
@@ -67,7 +67,7 @@ impl DdWriter {
         }
     }
 
-    /// Inserisce un valore completo nel contenitore aperto, o tra le radici.
+    /// Insert a complete value into the open container, or among the roots.
     fn place(&mut self, v: Value) -> c_int {
         match self.stack.last_mut() {
             None => self.roots.push(v),
@@ -88,7 +88,7 @@ impl DdWriter {
         DD_OK
     }
 
-    /// Chiude una lista (`list`) o una mappa; in caso di errore lo stato non cambia.
+    /// Close a list (`list`) or a map; on error the state is unchanged.
     fn close(&mut self, list: bool) -> c_int {
         let ok = match self.stack.last() {
             Some(Frame::List(_)) => list,
@@ -114,13 +114,13 @@ impl DdWriter {
     }
 }
 
-/// Esegue `f` sul writer, con i controlli su NULL e panic.
+/// Run `f` on the writer, with NULL and panic checks.
 fn with_writer(w: *mut DdWriter, f: impl FnOnce(&mut DdWriter) -> c_int) -> c_int {
     guard(DD_ERR_INTERNAL, || {
         if w.is_null() {
             return DD_ERR_ARG;
         }
-        // SAFETY: w viene da dd_writer_new e non è stato liberato.
+        // SAFETY: w comes from dd_writer_new and has not been freed.
         f(unsafe { &mut *w })
     })
 }
@@ -136,7 +136,7 @@ pub extern "C" fn dd_writer_new() -> *mut DdWriter {
 pub extern "C" fn dd_writer_free(w: *mut DdWriter) {
     guard((), || {
         if !w.is_null() {
-            // SAFETY: w viene da dd_writer_new e non è ancora stato liberato.
+            // SAFETY: w comes from dd_writer_new and has not yet been freed.
             drop(unsafe { Box::from_raw(w) });
         }
     })
@@ -270,12 +270,12 @@ pub extern "C" fn dd_writer_finish(
         if w.is_null() || out.is_null() || out_len.is_null() {
             return DD_ERR_ARG;
         }
-        // SAFETY: out e out_len sono non NULL e il chiamante li possiede.
+        // SAFETY: out and out_len are non-NULL and owned by the caller.
         unsafe {
             *out = ptr::null_mut();
             *out_len = 0;
         }
-        // SAFETY: w viene da dd_writer_new e non è stato liberato.
+        // SAFETY: w comes from dd_writer_new and has not been freed.
         let wr = unsafe { &mut *w };
         if !wr.stack.is_empty() {
             return DD_ERR_STATE;
@@ -284,7 +284,7 @@ pub extern "C" fn dd_writer_finish(
         let buf = dedup::encode(&wr.roots, &opts).into_boxed_slice();
         let len = buf.len();
         let p = Box::into_raw(buf) as *mut u8;
-        // SAFETY: vedi sopra; p e len descrivono il buffer appena creato.
+        // SAFETY: see above; p and len describe the buffer just created.
         unsafe {
             *out = p;
             *out_len = len;
@@ -300,12 +300,12 @@ pub extern "C" fn dd_buf_free(buf: *mut u8, len: usize) {
         if buf.is_null() {
             return;
         }
-        // SAFETY: buf e len vengono da dd_writer_finish.
+        // SAFETY: buf and len come from dd_writer_finish.
         drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buf, len)) });
     })
 }
 
-// ---- Lettura ----
+// ---- Reading ----
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -340,12 +340,12 @@ pub struct DdEvent {
     pub len: usize,
 }
 
-/// Evento senza payload.
+/// Event with no payload.
 fn plain(ty: DdEventType) -> DdEvent {
     DdEvent { ty, i: 0, u: 0, f: 0.0, n: 0, data: ptr::null(), len: 0 }
 }
 
-/// Evento con byte copiati in `blobs`, che restano fermi in memoria finché il lettore vive.
+/// Event with bytes copied into `blobs`, which stay put in memory as long as the reader lives.
 fn blob_event(ty: DdEventType, bytes: &[u8], blobs: &mut Vec<Box<[u8]>>) -> DdEvent {
     let blob: Box<[u8]> = bytes.into();
     let ev = DdEvent { data: blob.as_ptr(), len: blob.len(), ..plain(ty) };
@@ -366,7 +366,7 @@ fn date_event(d: Date) -> DdEvent {
     }
 }
 
-/// Appiattisce un valore in pre-ordine.
+/// Flatten a value in pre-order.
 fn flatten(v: &Value, out: &mut Vec<DdEvent>, blobs: &mut Vec<Box<[u8]>>) {
     match v {
         Value::Null => out.push(plain(DdEventType::Null)),
@@ -412,7 +412,7 @@ pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdRe
         if out.is_null() {
             return DD_ERR_ARG;
         }
-        // SAFETY: out non è NULL.
+        // SAFETY: out is not NULL.
         unsafe { *out = ptr::null_mut() };
         let bytes = match raw_bytes(data, len) {
             Some(b) => b,
@@ -426,7 +426,7 @@ pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdRe
         for root in &roots {
             flatten(root, &mut rd.events, &mut rd.blobs);
         }
-        // SAFETY: out non è NULL.
+        // SAFETY: out is not NULL.
         unsafe { *out = Box::into_raw(Box::new(rd)) };
         DD_OK
     })
@@ -436,7 +436,7 @@ pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdRe
 pub extern "C" fn dd_reader_free(r: *mut DdReader) {
     guard((), || {
         if !r.is_null() {
-            // SAFETY: r viene da dd_reader_new e non è ancora stato liberato.
+            // SAFETY: r comes from dd_reader_new and has not yet been freed.
             drop(unsafe { Box::from_raw(r) });
         }
     })
@@ -448,11 +448,11 @@ pub extern "C" fn dd_next(r: *mut DdReader, ev: *mut DdEvent) -> c_int {
         if r.is_null() || ev.is_null() {
             return DD_ERR_ARG;
         }
-        // SAFETY: r viene da dd_reader_new e non è stato liberato.
+        // SAFETY: r comes from dd_reader_new and has not been freed.
         let rd = unsafe { &mut *r };
         match rd.events.get(rd.pos).copied() {
             Some(e) => {
-                // SAFETY: ev non è NULL.
+                // SAFETY: ev is not NULL.
                 unsafe { *ev = e };
                 rd.pos += 1;
                 1

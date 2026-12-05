@@ -1,4 +1,4 @@
-//! Scelta dei token e suddivisione delle stringhe (SPEC §5.4, §6.3, §13). Non normativo.
+//! Token selection and string splitting (SPEC §5.4, §6.3, §13). Non-normative.
 use crate::wire::varint_len;
 use ahash::AHashMap;
 use aho_corasick::{AhoCorasick, MatchKind};
@@ -6,26 +6,26 @@ use std::ops::Range;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Part {
-    /// Indice nel `Vocab::tokens`.
+    /// Index into `Vocab::tokens`.
     Token(u32),
-    /// Intervallo di byte della stringa originale da scrivere letterale.
+    /// Byte range of the original string to write literally.
     Lit(Range<usize>),
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Vocab {
-    /// Token ordinati per numero di usi decrescente.
+    /// Tokens sorted by descending number of uses.
     pub tokens: Vec<String>,
-    /// Automa per la ricerca dei token; assente se il vocabolario è vuoto.
+    /// Automaton for token search; absent if the vocabulary is empty.
     ac: Option<AhoCorasick>,
 }
 
-/// Numero massimo di token di un vocabolario.
+/// Maximum number of tokens in a vocabulary.
 pub const MAX_TOKENS: usize = 4096;
 
-/// `strings`: stringhe distinte con il numero di occorrenze nel messaggio.
+/// `strings`: distinct strings with their number of occurrences in the message.
 pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
-    // Pesi per stringa distinta: le occorrenze ripetute si sommano.
+    // Weights per distinct string: repeated occurrences add up.
     let mut weights: AHashMap<&str, u64> = AHashMap::new();
     for (s, count) in strings {
         *weights.entry(*s).or_insert(0) += u64::from(*count);
@@ -34,7 +34,7 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     sorted.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let names: Vec<&str> = sorted.iter().map(|&(s, _)| s).collect();
 
-    // Somme cumulate dei pesi in ordine: le stringhe con un dato prefisso sono un intervallo.
+    // Cumulative sums of the weights in order: the strings with a given prefix form a range.
     let mut cumulative: Vec<u64> = Vec::with_capacity(sorted.len() + 1);
     cumulative.push(0);
     for &(_, w) in &sorted {
@@ -42,8 +42,8 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         cumulative.push(last + w);
     }
 
-    // Usi dei pezzi: ogni pezzo distinto di `s` conta le occorrenze di `s`,
-    // salvo quando è anche prefisso di `s` (già contato dall'intervallo dei prefissi).
+    // Piece uses: each distinct piece of `s` counts the occurrences of `s`,
+    // except when it is also a prefix of `s` (already counted by the prefix range).
     let mut uses: AHashMap<&str, u64> = AHashMap::new();
     for (k, &s) in names.iter().enumerate() {
         let w = sorted[k].1;
@@ -51,7 +51,7 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         pl.sort_unstable();
         pl.dedup();
         for piece in pl {
-            // Pezzi di sole cifre esclusi: non sono parole.
+            // Digit-only pieces excluded: they are not words.
             if piece.bytes().all(|b| b.is_ascii_digit()) {
                 continue;
             }
@@ -64,7 +64,7 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
         }
     }
 
-    // Usi come prefisso: le stringhe che iniziano con `c` sono un intervallo contiguo di `names`.
+    // Uses as prefix: the strings starting with `c` are a contiguous range of `names`.
     for (c, u) in uses.iter_mut() {
         if c.len() >= 3 {
             let lo = names.partition_point(|x| *x < *c);
@@ -80,34 +80,34 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
             u * (len - 1) > len + 2
         })
         .collect();
-    ordina(&mut kept);
+    sort_tokens(&mut kept);
     kept.truncate(MAX_TOKENS);
 
-    // Potatura per uso reale, al più 2 giri; poi un ricalcolo sul vocabolario finale.
-    // Un giro che non toglie nulla lascia il vocabolario stabile: il ricalcolo finale sarebbe identico.
+    // Pruning by real use, at most 2 rounds; then a recomputation on the final vocabulary.
+    // A round that removes nothing leaves the vocabulary stable: the final recomputation would be identical.
     let mut stabile = false;
     for _ in 0..2 {
-        let prima = kept.len();
-        kept = potatura(kept, &names, &sorted);
-        if kept.len() == prima {
+        let before = kept.len();
+        kept = prune(kept, &names, &sorted);
+        if kept.len() == before {
             stabile = true;
             break;
         }
     }
     if !stabile {
-        kept = potatura(kept, &names, &sorted);
+        kept = prune(kept, &names, &sorted);
     }
-    vocab_di(&kept)
+    vocab_from(&kept)
 }
 
-/// Un giro di potatura per uso reale: si tokenizza con il vocabolario `kept`
-/// e si tiene un token solo se gli usi effettivi ripagano il costo del suo indice.
-fn potatura<'a>(
+/// One round of pruning by real use: tokenize with the vocabulary `kept`
+/// and keep a token only if its actual uses repay the cost of its index.
+fn prune<'a>(
     kept: Vec<(&'a str, u64)>,
     names: &[&str],
     sorted: &[(&str, u64)],
 ) -> Vec<(&'a str, u64)> {
-    let vocab = vocab_di(&kept);
+    let vocab = vocab_from(&kept);
     let mut real = vec![0u64; kept.len()];
     for (k, &s) in names.iter().enumerate() {
         let w = sorted[k].1;
@@ -123,32 +123,32 @@ fn potatura<'a>(
         .enumerate()
         .filter_map(|(r, (&(c, _), u))| {
             let len = c.len() as i64;
-            let guadagno = len - varint_len(2 * r as u64) as i64;
-            (guadagno > 0 && u as i64 * guadagno > len + 1).then_some((c, u))
+            let gain = len - varint_len(2 * r as u64) as i64;
+            (gain > 0 && u as i64 * gain > len + 1).then_some((c, u))
         })
         .collect();
-    ordina(&mut out);
+    sort_tokens(&mut out);
     out
 }
 
-/// Ordine dei token: usi decrescenti, a parità di pari byte crescenti.
-fn ordina(v: &mut [(&str, u64)]) {
+/// Token order: descending uses, ties broken by ascending bytes.
+fn sort_tokens(v: &mut [(&str, u64)]) {
     v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
 }
 
-/// Vocabolario con i token di `ordinati`, nell'ordine dato (l'indice è la posizione).
-fn vocab_di(ordinati: &[(&str, u64)]) -> Vocab {
-    let tokens: Vec<String> = ordinati.iter().map(|(c, _)| c.to_string()).collect();
+/// Vocabulary with the tokens of `sorted_tokens`, in the given order (the index is the position).
+fn vocab_from(sorted_tokens: &[(&str, u64)]) -> Vocab {
+    let tokens: Vec<String> = sorted_tokens.iter().map(|(c, _)| c.to_string()).collect();
     let ac = (!tokens.is_empty()).then(|| {
         AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
             .build(&tokens)
-            .expect("token non vuoti")
+            .expect("tokens must be non-empty")
     });
     Vocab { tokens, ac }
 }
 
-/// Pezzi alfanumerici di `s`, separati da punteggiatura, spazi, cambi di caso e passaggi lettera/cifra.
+/// Alphanumeric pieces of `s`, separated by punctuation, spaces, case changes and letter/digit transitions.
 fn pieces(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0;
@@ -183,7 +183,7 @@ fn pieces(s: &str) -> Vec<&str> {
     out
 }
 
-/// Come `pieces` per caratteri ASCII: confine tra il byte `p` e il byte `c`.
+/// Like `pieces` for ASCII characters: boundary between byte `p` and byte `c`.
 fn ascii_split(p: u8, c: u8) -> bool {
     !p.is_ascii_alphanumeric()
         || !c.is_ascii_alphanumeric()
@@ -192,7 +192,7 @@ fn ascii_split(p: u8, c: u8) -> bool {
         || (p.is_ascii_digit() && c.is_ascii_alphabetic())
 }
 
-/// Aggiunge `seg` solo se non è vuoto e inizia con un carattere alfanumerico.
+/// Adds `seg` only if it is non-empty and starts with an alphanumeric character.
 fn push_piece<'a>(out: &mut Vec<&'a str>, seg: &'a str) {
     if seg.chars().next().is_some_and(char::is_alphanumeric) {
         out.push(seg);
@@ -200,12 +200,12 @@ fn push_piece<'a>(out: &mut Vec<&'a str>, seg: &'a str) {
 }
 
 impl Vocab {
-    /// Parti che, concatenate, ricostruiscono `s`.
+    /// Parts that, concatenated, rebuild `s`.
     pub fn tokenize(&self, s: &str) -> Vec<Part> {
         let mut parts = Vec::new();
         let mut pos = 0;
         if let Some(ac) = &self.ac {
-            // Match leftmost-longest: non sovrapposti, da sinistra a destra.
+            // Leftmost-longest matching: non-overlapping, left to right.
             for m in ac.find_iter(s) {
                 if m.start() > pos {
                     parts.push(Part::Lit(pos..m.start()));
@@ -226,8 +226,8 @@ mod tests {
     use super::*;
     use crate::tokens_ref;
 
-    /// Ricostruisce la stringa dalle parti, come farebbe il lettore.
-    fn ricostruisci(v: &Vocab, s: &str, parts: &[Part]) -> String {
+    /// Rebuilds the string from the parts, as the reader would.
+    fn rebuild(v: &Vocab, s: &str, parts: &[Part]) -> String {
         parts
             .iter()
             .map(|p| match p {
@@ -237,7 +237,7 @@ mod tests {
             .collect()
     }
 
-    /// Generatore pseudocasuale a seme fisso (xorshift64), per test ripetibili.
+    /// Fixed-seed pseudorandom generator (xorshift64), for repeatable tests.
     struct Rng(u64);
 
     impl Rng {
@@ -261,7 +261,7 @@ mod tests {
         "7f3", "v2", "🙂", "ç", "ß", " ", "ÀB", "Ünter", "x",
     ];
 
-    fn stringa_casuale(rng: &mut Rng) -> String {
+    fn random_string(rng: &mut Rng) -> String {
         if rng.below(20) == 0 {
             return String::new();
         }
@@ -270,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn varianti_condividono_un_token() {
+    fn variants_share_a_token() {
         let strings = [("stato attivo", 3), ("utente attivo", 3)];
         let v = build_vocab(&strings);
         for (s, _) in strings {
@@ -282,24 +282,24 @@ mod tests {
     }
 
     #[test]
-    fn ricostruzione_con_caratteri_multibyte() {
+    fn rebuild_with_multibyte_chars() {
         let strings = [("città", 3), ("cittadina", 3), ("cittadini", 3), ("🙂 città 🙂", 1)];
         let v = build_vocab(&strings);
         for s in ["città", "🙂 città 🙂", "ç🙂ab", ""] {
             let parts = v.tokenize(s);
-            assert_eq!(ricostruisci(&v, s, &parts), s);
+            assert_eq!(rebuild(&v, s, &parts), s);
         }
         assert!(v.tokenize("").is_empty());
     }
 
     #[test]
-    fn stringa_singola_non_produce_token() {
+    fn single_string_yields_no_token() {
         let v = build_vocab(&[("ciao", 1)]);
         assert!(v.tokens.is_empty());
     }
 
     #[test]
-    fn stesso_input_stessi_token() {
+    fn same_input_same_tokens() {
         let strings = [("attivo", 3), ("attiva", 3), ("attivi", 3), ("attività", 3)];
         let a = build_vocab(&strings);
         let b = build_vocab(&strings);
@@ -307,7 +307,7 @@ mod tests {
     }
 
     #[test]
-    fn token_non_solo_cifre() {
+    fn token_not_only_digits() {
         let strings = [("2024 2024 2024", 10), ("2024-05 2024", 10), ("id 42 7f3", 4)];
         let v = build_vocab(&strings);
         for t in &v.tokens {
@@ -316,10 +316,10 @@ mod tests {
     }
 
     #[test]
-    fn vocabolario_entro_il_tetto() {
+    fn vocabulary_within_cap() {
         let mut rng = Rng(0x2545_F491_4F6C_DD1D);
         let owned: Vec<(String, u32)> = (0..10_000)
-            .map(|i| (format!("{} #{i}", stringa_casuale(&mut rng)), 1 + rng.below(5) as u32))
+            .map(|i| (format!("{} #{i}", random_string(&mut rng)), 1 + rng.below(5) as u32))
             .collect();
         let input: Vec<(&str, u32)> = owned.iter().map(|(s, c)| (s.as_str(), *c)).collect();
         let v = build_vocab(&input);
@@ -327,13 +327,13 @@ mod tests {
     }
 
     #[test]
-    fn potatura_per_uso_reale() {
+    fn pruning_by_real_use() {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
         for _ in 0..200 {
             let n = 1 + rng.below(30);
             let mut owned: Vec<(String, u32)> = Vec::with_capacity(n);
             for _ in 0..n {
-                let s = stringa_casuale(&mut rng);
+                let s = random_string(&mut rng);
                 let c = 1 + rng.below(5) as u32;
                 owned.push((s, c));
             }
@@ -350,37 +350,37 @@ mod tests {
             let r = tokens_ref::build_vocab(&input);
             assert!(v.tokens.len() <= r.tokens.len());
 
-            // Usi reali: occorrenze pesate di ogni token nella tokenizzazione finale.
+            // Real uses: weighted occurrences of each token in the final tokenization.
             let mut pesi: AHashMap<&str, u64> = AHashMap::new();
             for (s, c) in &input {
                 *pesi.entry(*s).or_insert(0) += u64::from(*c);
             }
-            let mut usi = vec![0u64; v.tokens.len()];
+            let mut use_counts = vec![0u64; v.tokens.len()];
             for (s, w) in &pesi {
                 for p in v.tokenize(s) {
                     if let Part::Token(id) = p {
-                        usi[id as usize] += *w;
+                        use_counts[id as usize] += *w;
                     }
                 }
             }
             for (idx, t) in v.tokens.iter().enumerate() {
                 let len = t.len() as i64;
-                let guadagno = len - varint_len(2 * idx as u64) as i64;
-                assert!(usi[idx] > 0, "token inutilizzato {t:?}");
+                let gain = len - varint_len(2 * idx as u64) as i64;
+                assert!(use_counts[idx] > 0, "unused token {t:?}");
                 assert!(
-                    guadagno > 0 && usi[idx] as i64 * guadagno > len + 1,
-                    "token {t:?} sotto la soglia"
+                    gain > 0 && use_counts[idx] as i64 * gain > len + 1,
+                    "token {t:?} below the threshold"
                 );
             }
 
-            // Stringhe dell'insieme e stringhe nuove, con caratteri a caso.
-            let mut prova: Vec<String> = owned.iter().map(|(s, _)| s.clone()).collect();
+            // Strings from the set and new strings, with random characters.
+            let mut trial: Vec<String> = owned.iter().map(|(s, _)| s.clone()).collect();
             for _ in 0..5 {
-                prova.push(stringa_casuale(&mut rng));
+                trial.push(random_string(&mut rng));
             }
-            for s in &prova {
+            for s in &trial {
                 let parts = v.tokenize(s);
-                assert_eq!(ricostruisci(&v, s, &parts), *s);
+                assert_eq!(rebuild(&v, s, &parts), *s);
             }
         }
     }

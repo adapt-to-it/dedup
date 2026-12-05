@@ -1,6 +1,6 @@
-# deDUP benchmark sul corpus simdjson-data
+# deDUP benchmark on the simdjson-data corpus
 
-Tempi: mediana di 5 esecuzioni.
+Timings: median of 5 runs.
 
 | dataset | format | bytes | % vs JSON | encode ms | decode ms |
 |---|---|--:|--:|--:|--:|

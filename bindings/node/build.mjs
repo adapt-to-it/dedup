@@ -1,7 +1,7 @@
-// Compila l'addon e lo copia come dedup.<piattaforma>-<arch>.node.
-// Uso: node build.mjs [--target <triple rust> --name <piattaforma>-<arch>]
-// Senza argomenti compila per la macchina corrente. Su Apple Silicon compila per apple-m1,
-// così il binario gira su tutti i Mac M.
+// Build the addon and copy it as dedup.<platform>-<arch>.node.
+// Usage: node build.mjs [--target <rust triple> --name <platform>-<arch>]
+// With no arguments, builds for the current machine. On Apple Silicon it builds for apple-m1,
+// so the binary runs on every M-series Mac.
 import { execFileSync } from "node:child_process";
 import { copyFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -26,7 +26,7 @@ if (target) cargoArgs.push("--target", target);
 execFileSync("cargo", cargoArgs, { cwd: root, env, stdio: "inherit" });
 
 const lib = { darwin: "libdedup_node.dylib", linux: "libdedup_node.so", win32: "dedup_node.dll" }[os];
-if (!lib) throw new Error(`piattaforma non supportata: ${os}`);
+if (!lib) throw new Error(`unsupported platform: ${os}`);
 const dir = target ? join(root, "target", target, "release") : join(root, "target", "release");
 const out = join(here, `dedup.${name}.node`);
 copyFileSync(join(dir, lib), out);

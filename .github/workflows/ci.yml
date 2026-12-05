@@ -21,14 +21,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --release -p dedup
-      - name: vettori di conformità aggiornati
+      - name: conformance vectors up to date
         shell: bash
         run: |
           cargo run -q --release --example conformance
           git diff --exit-code conformance/
 
   bindings:
-    name: binding e conformità (${{ matrix.os }})
+    name: bindings and conformance (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:

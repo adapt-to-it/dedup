@@ -1,6 +1,6 @@
-//! Confronto su un singolo JSON: dimensioni dei formati e byte di deDUP.
-//! Uso: `cargo run --release --example show -- esempi/piccolo.json [cartella_uscita]`
-//! Con la cartella, scrive anche un file per ogni formato.
+//! Comparison on a single JSON file: format sizes and deDUP bytes.
+//! Usage: `cargo run --release --example show -- examples/small.json [output_dir]`
+//! With the directory, also writes one file per format.
 use dedup::{encode, EncodeOptions, Value};
 use serde_json::Value as Json;
 use std::io::Write;
@@ -11,7 +11,7 @@ fn to_dedup(v: &Json) -> Value {
         Json::Bool(b) => Value::Bool(*b),
         Json::Number(n) => match n.as_i64() {
             Some(i) => Value::Int(i),
-            None => Value::Float(n.as_f64().expect("numero JSON finito")),
+            None => Value::Float(n.as_f64().expect("finite JSON number")),
         },
         Json::String(s) => match iso_utc_micros(s) {
             Some(us) => Value::Date(dedup::Date::Timestamp(us)),
@@ -22,7 +22,7 @@ fn to_dedup(v: &Json) -> Value {
     }
 }
 
-/// "YYYY-MM-DDTHH:MM:SSZ" → microsecondi UTC dall'epoch; None se non è esattamente quella forma.
+/// "YYYY-MM-DDTHH:MM:SSZ" → UTC microseconds since the epoch; None if it is not exactly that form.
 fn iso_utc_micros(s: &str) -> Option<i64> {
     let b = s.as_bytes();
     if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[13] != b':' || b[16] != b':' || b[19] != b'Z' {
@@ -36,7 +36,7 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 59 {
         return None;
     }
-    // Giorni dal 1970-01-01 (algoritmo days_from_civil di H. Hinnant).
+    // Days since 1970-01-01 (H. Hinnant's days_from_civil algorithm).
     let y2 = if mo <= 2 { y - 1 } else { y };
     let era = y2.div_euclid(400);
     let yoe = y2 - era * 400;
@@ -53,7 +53,7 @@ fn gzip(raw: &[u8]) -> Vec<u8> {
     e.finish().unwrap()
 }
 
-/// Dump esadecimale con colonna ASCII, 16 byte per riga.
+/// Hex dump with an ASCII column, 16 bytes per row.
 fn hexdump(b: &[u8]) {
     for (i, row) in b.chunks(16).enumerate() {
         let hex: Vec<String> = row.iter().map(|x| format!("{x:02x}")).collect();
@@ -63,7 +63,7 @@ fn hexdump(b: &[u8]) {
 }
 
 fn main() {
-    let path = std::env::args().nth(1).expect("percorso del file JSON");
+    let path = std::env::args().nth(1).expect("path of the JSON file");
     let pretty = std::fs::read(&path).unwrap();
     let doc: Json = serde_json::from_slice(&pretty).unwrap();
     let compact = serde_json::to_vec(&doc).unwrap();
@@ -89,21 +89,21 @@ fn main() {
         }
     }
     let rows: [(&str, usize); 7] = [
-        ("JSON indentato", pretty.len()),
-        ("JSON compatto", compact.len()),
+        ("JSON pretty", pretty.len()),
+        ("JSON compact", compact.len()),
         ("JSON + gzip", gzip(&compact).len()),
         ("JSON + zstd", zstd::encode_all(&compact[..], 3).unwrap().len()),
         ("MessagePack", rmp_serde::to_vec(&doc).unwrap().len()),
         ("deDUP base", base.len()),
         ("deDUP L4", l4.len()),
     ];
-    println!("{:16} {:>6}  {:>9}", "formato", "byte", "vs compatto");
+    println!("{:16} {:>6}  {:>9}", "format", "bytes", "vs compact");
     for (n, s) in rows {
         println!("{:16} {:>6}  {:>8.1}%", n, s, 100.0 * s as f64 / compact.len() as f64);
     }
-    println!("\nJSON compatto ({} byte):\n  {}", compact.len(), String::from_utf8_lossy(&compact));
-    println!("\ndeDUP base ({} byte):", base.len());
+    println!("\nJSON compact ({} bytes):\n  {}", compact.len(), String::from_utf8_lossy(&compact));
+    println!("\ndeDUP base ({} bytes):", base.len());
     hexdump(&base);
-    println!("\ndeDUP L4 ({} byte):", l4.len());
+    println!("\ndeDUP L4 ({} bytes):", l4.len());
     hexdump(&l4);
 }

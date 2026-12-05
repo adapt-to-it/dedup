@@ -1,4 +1,4 @@
-/** Valori rappresentabili in deDUP v1. */
+/** Values representable in deDUP v1. */
 export type Value =
   | null
   | boolean
@@ -12,18 +12,18 @@ export type Value =
   | { [key: string]: Value }
   | Map<string, Value>;
 
-/** Decimale esatto: valore = mantissa × 10^-scale. */
+/** Exact decimal: value = mantissa × 10^-scale. */
 export interface Decimal {
   mantissa: bigint;
   scale: number;
 }
 
 export interface EncodeOptions {
-  /** Colonne per tipo e compressione entropica. Predefinito: true. */
+  /** Typed columns and entropy coding. Default: true. */
   level4?: boolean;
 }
 
-/** Solo nel browser: carica il modulo WebAssembly. Va atteso una volta prima dell'uso. */
+/** Browser only: loads the WebAssembly module. Must be awaited once before use. */
 export default function init(input?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module): Promise<unknown>;
 
 export function encode(value: Value, opts?: EncodeOptions): Uint8Array;

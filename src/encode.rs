@@ -1,7 +1,7 @@
 //! Encoder (SPEC §4–§11).
 //!
-//! Stessi byte di `encode_ref`, più veloce: il passaggio di analisi assegna gli id
-//! nell'ordine di visita, il passaggio di scrittura li consuma nello stesso ordine.
+//! Same bytes as `encode_ref`, but faster: the analysis pass assigns ids
+//! in visit order, and the writing pass consumes them in the same order.
 use std::hash::{BuildHasher, Hash, Hasher};
 
 use ahash::AHashMap;
@@ -15,26 +15,26 @@ use crate::value::{
 };
 use crate::wire::{put_tag, put_varint, put_zvarint, tag_len, varint_len};
 
-/// Nessun id.
+/// No id.
 const NONE: u32 = u32::MAX;
 
 #[derive(Debug, Clone)]
 pub struct EncodeOptions {
-    /// Livello 1: forme.
+    /// Level 1: shapes.
     pub shapes: bool,
-    /// Livello 2: riferimenti a valori.
+    /// Level 2: value references.
     pub value_refs: bool,
-    /// Livello 3: stringhe tokenizzate.
+    /// Level 3: tokenized strings.
     pub tokens: bool,
-    /// Valori radice per blocco; 0 = un solo blocco.
+    /// Root values per block; 0 = a single block.
     pub block_roots: usize,
-    /// Indice blocchi + trailer.
+    /// Block index + trailer.
     pub index: bool,
-    /// CRC32C per blocco.
+    /// CRC32C per block.
     pub crc: bool,
-    /// Copia della legenda globale ogni N blocchi (dal secondo); 0 = mai.
+    /// Copy of the global legend every N blocks (from the second); 0 = never.
     pub legend_copy_every: usize,
-    /// Livello 4: dati di blocco in colonne con Huffman (§7.1).
+    /// Level 4: block data in columns with Huffman (§7.1).
     pub entropy: bool,
 }
 
@@ -44,8 +44,8 @@ impl Default for EncodeOptions {
     }
 }
 
-/// Scalari distinti (§6). Tabella hash → catena di id; l'uguaglianza confronta il `Value`
-/// di prima comparsa, con i float per bit: così coincide con l'uguaglianza dei byte codificati.
+/// Distinct scalars (§6). Hash table → chain of ids; equality compares the `Value`
+/// of first appearance, with floats by bits: so it matches equality of the encoded bytes.
 #[derive(Default)]
 struct Scalars<'a> {
     hasher: ahash::RandomState,
@@ -97,7 +97,7 @@ impl<'a> Scalars<'a> {
     }
 }
 
-/// Uguaglianza di scalari come uguaglianza dei byte codificati.
+/// Scalar equality as equality of the encoded bytes.
 fn same_scalar(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Float(x), Value::Float(y)) => x.to_bits() == y.to_bits(),
@@ -105,7 +105,7 @@ fn same_scalar(a: &Value, b: &Value) -> bool {
     }
 }
 
-/// Forme candidate (§5): sequenze di id di chiave, una sola copia per forma distinta.
+/// Candidate shapes (§5): sequences of key ids, a single copy per distinct shape.
 #[derive(Default)]
 struct Shapes {
     hasher: ahash::RandomState,
@@ -137,7 +137,7 @@ impl Shapes {
     }
 }
 
-/// Primo passaggio: assegna gli id e conta, nell'ordine di visita della scrittura.
+/// First pass: assigns ids and counts, in the writing visit order.
 #[derive(Default)]
 struct Analysis<'a> {
     with_shapes: bool,
@@ -145,15 +145,15 @@ struct Analysis<'a> {
     keys: AHashMap<&'a str, u32>,
     key_names: Vec<&'a str>,
     key_count: Vec<u32>,
-    /// Id di chiave candidato per ogni coppia, in ordine di visita (intercalato ai figli).
+    /// Candidate key id for each pair, in visit order (interleaved with the children).
     key_seq: Vec<u32>,
-    /// Id di chiave delle mappe aperte, come pila.
+    /// Key ids of the open maps, as a stack.
     key_stack: Vec<u32>,
     shapes: Shapes,
-    /// Id di forma candidato per ogni mappa, in ordine di visita (slot riservato in anticipo).
+    /// Candidate shape id for each map, in visit order (slot reserved in advance).
     shape_seq: Vec<u32>,
     scalars: Scalars<'a>,
-    /// Id di scalare distinto per ogni occorrenza di scalare, in ordine di visita.
+    /// Distinct scalar id for each scalar occurrence, in visit order.
     scalar_seq: Vec<u32>,
 }
 
@@ -208,18 +208,18 @@ impl<'a> Analysis<'a> {
     }
 }
 
-/// Stato della scrittura: consuma gli id dell'analisi nello stesso ordine di visita.
+/// Writing state: consumes the analysis ids in the same visit order.
 struct Enc {
-    /// Id di chiave candidato → id finale.
+    /// Candidate key id → final id.
     key_final: Vec<u32>,
-    /// Id di forma candidato → id finale, o `NONE` se la forma non è usata.
+    /// Candidate shape id → final id, or `NONE` if the shape is unused.
     shape_final: Vec<u32>,
     key_seq: Vec<u32>,
     shape_seq: Vec<u32>,
     scalar_seq: Vec<u32>,
-    /// Id di riferimento per scalare distinto, o `NONE`.
+    /// Reference id per distinct scalar, or `NONE`.
     ref_slot: Vec<u32>,
-    /// Byte da emettere per scalare distinto (vuoti se è un riferimento).
+    /// Bytes to emit per distinct scalar (empty if it is a reference).
     forms: Vec<Vec<u8>>,
     cur_key: usize,
     cur_shape: usize,
@@ -229,9 +229,9 @@ struct Enc {
 }
 
 pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
-    // Con il livello 4 riferimenti e token non servono: colonne e LZ con storia condivisa
-    // trovano le stesse ripetizioni, e i riferimenti le spezzerebbero. Misurato sul corpus
-    // simdjson: dimensioni uguali (random +1 punto) e scrittura fino a 4 volte più veloce.
+    // With level 4, references and tokens are not needed: columns and LZ with shared history
+    // find the same repetitions, and references would break them up. Measured on the
+    // simdjson corpus: same sizes (random +1 point) and writing up to 4 times faster.
     if opts.entropy && (opts.value_refs || opts.tokens) {
         return encode_once(roots, &EncodeOptions { value_refs: false, tokens: false, ..opts.clone() });
     }
@@ -240,7 +240,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
 
 
 fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
-    // Senza riferimenti né token gli scalari non servono: vanno scritti direttamente.
+    // Without references or tokens the scalars are not needed: they are written directly.
     let with_scalars = opts.value_refs || opts.tokens;
     let mut an = Analysis { with_shapes: opts.shapes, with_scalars, ..Analysis::default() };
     for root in roots {
@@ -248,7 +248,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     }
     let Analysis { key_names, key_count, key_seq, shapes, shape_seq, scalars, scalar_seq, .. } = an;
 
-    // Chiavi: per frequenza decrescente, a parità di prima comparsa.
+    // Keys: by descending frequency, ties broken by first appearance.
     let mut key_order: Vec<u32> = (0..key_names.len() as u32).collect();
     key_order.sort_by(|&a, &b| key_count[b as usize].cmp(&key_count[a as usize]).then(a.cmp(&b)));
     let mut key_final = vec![0u32; key_names.len()];
@@ -257,7 +257,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     }
     let keys_s: Vec<&str> = key_order.iter().map(|&c| key_names[c as usize]).collect();
 
-    // Forme: sequenze di chiavi con almeno due occorrenze.
+    // Shapes: key sequences with at least two occurrences.
     let mut shape_order: Vec<u32> = (0..shapes.seqs.len() as u32).filter(|&c| shapes.count[c as usize] >= 2).collect();
     shape_order.sort_by(|&a, &b| shapes.count[b as usize].cmp(&shapes.count[a as usize]).then(a.cmp(&b)));
     let mut shape_final = vec![NONE; shapes.seqs.len()];
@@ -269,7 +269,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         .map(|&c| shapes.seqs[c as usize].iter().map(|&k| key_final[k as usize]).collect())
         .collect();
 
-    // Riferimenti a valori: solo se il costo stimato (ref di 1 byte) conviene.
+    // Value references: only if the estimated cost (1-byte ref) pays off.
     let n = scalars.reps.len();
     let mut plain: Vec<Vec<u8>> = Vec::new();
     let mut ref_slot = vec![NONE; n];
@@ -292,7 +292,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         }
     }
 
-    // Token: sulle stringhe che non sono diventate riferimenti.
+    // Tokens: on the strings that did not become references.
     let vocab = if opts.tokens {
         let mut strs: Vec<(&str, u32)> = Vec::new();
         for (id, &v) in scalars.reps.iter().enumerate() {
@@ -308,7 +308,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         Vocab::default()
     };
 
-    // Byte da emettere, costruiti una volta per scalare distinto.
+    // Bytes to emit, built once per distinct scalar.
     let mut forms: Vec<Vec<u8>> = Vec::with_capacity(n);
     for id in 0..n {
         if ref_slot[id] != NONE {
@@ -353,7 +353,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     }
     let shape_lens: Vec<usize> = shape_defs.iter().map(|d| d.len()).collect();
 
-    // Stima della capacità: non è un limite.
+    // Capacity estimate: not a limit.
     let body: usize = scalar_seq.iter().map(|&id| forms[id as usize].len()).sum();
     let mut out = Vec::with_capacity(global.len() + body + key_seq.len() * 2 + roots.len() * 4 + 64);
     out.extend_from_slice(&MAGIC);
@@ -376,14 +376,14 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         scalars_on: with_scalars,
     };
 
-    // Blocchi: `block_roots` radici ciascuno, o tutte in uno.
+    // Blocks: `block_roots` roots each, or all in one.
     let chunk = if opts.block_roots == 0 { roots.len().max(1) } else { opts.block_roots };
     let mut index: Vec<(usize, usize)> = Vec::new();
     let mut data: Vec<u8> = Vec::new();
-    // Con il livello 4 un blocco non può superare `BLOCK_CAP` byte di dati (SPEC §7.1):
-    // il gruppo si spezza ai confini fra radici. Il dizionario è globale, quindi i pezzi
-    // restano decodificabili da soli. Una singola radice oltre il limite non si può spezzare.
-    let mut blocks: Vec<(usize, usize)> = Vec::new(); // (radici, byte di dati) di ogni pezzo
+    // With level 4 a block cannot exceed `BLOCK_CAP` data bytes (SPEC §7.1):
+    // the group is split at boundaries between roots. The dictionary is global, so the pieces
+    // remain decodable on their own. A single root over the limit cannot be split.
+    let mut blocks: Vec<(usize, usize)> = Vec::new(); // (roots, data bytes) of each piece
     for (i, group) in roots.chunks(chunk).enumerate() {
         data.clear();
         blocks.clear();
@@ -408,7 +408,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         }
     }
 
-    // Indice (§8) e trailer con l'offset dell'indice.
+    // Index (§8) and trailer with the index offset.
     if opts.index {
         let index_at = out.len();
         put_varint(&mut out, index.len() as u64);
@@ -421,12 +421,12 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     out
 }
 
-/// Limite dei dati di un blocco con il livello 4, con margine sotto `MAX_STREAM_LEN`
-/// perché delta e piani possono allungare di poco i flussi rispetto ai dati di §6.
+/// Data limit of a block with level 4, with margin below `MAX_STREAM_LEN`
+/// because deltas and planes can lengthen the streams slightly compared to the §6 data.
 const BLOCK_CAP: usize = if cfg!(test) { 4096 } else { crate::huffman::MAX_STREAM_LEN / 2 };
 
-/// Scrive un blocco (§7): flag `copy`, copia della legenda se non sono zero (`global`, il campo
-/// con la sua lunghezza), dati (impacchettati col livello 4), CRC.
+/// Writes a block (§7): `copy` flag, legend copy if non-zero (`global`, the field
+/// with its length), data (packed with level 4), CRC.
 #[allow(clippy::too_many_arguments)]
 fn put_block(
     out: &mut Vec<u8>,
@@ -461,7 +461,7 @@ fn put_block(
 }
 
 impl Enc {
-    /// Un valore (§6), usando forme, riferimenti e token se abilitati.
+    /// A value (§6), using shapes, references and tokens if enabled.
     fn put_value(&mut self, out: &mut Vec<u8>, v: &Value) {
         match v {
             Value::List(items) => {
@@ -515,11 +515,11 @@ impl Enc {
     }
 }
 
-/// Byte di stringhe distinte da cui si costruisce il vocabolario: oltre, si campiona.
+/// Bytes of distinct strings from which the vocabulary is built: beyond that, sampling.
 const VOCAB_SAMPLE_BYTES: usize = 256 * 1024;
 
-/// Una stringa ogni `k`, con `k` scelto perché il campione stia nel budget; i conteggi
-/// si moltiplicano per `k` così le stime di guadagno restano sulla scala del messaggio.
+/// One string every `k`, with `k` chosen so the sample fits the budget; the counts
+/// are multiplied by `k` so the gain estimates stay on the message's scale.
 fn sample_strings<'a>(strs: &[(&'a str, u32)], budget: usize) -> Vec<(&'a str, u32)> {
     let total: usize = strs.iter().map(|(s, _)| s.len()).sum();
     if total <= budget {
@@ -529,8 +529,8 @@ fn sample_strings<'a>(strs: &[(&'a str, u32)], budget: usize) -> Vec<(&'a str, u
     strs.iter().step_by(k).map(|&(s, c)| (s, c.saturating_mul(k as u32))).collect()
 }
 
-/// Campo legenda (§4.1, §7): lunghezza e byte, e se è nella forma impacchettata (§5.7).
-/// Con il livello 4 si sceglie la più corta fra la forma di §5 e quella impacchettata.
+/// Legend field (§4.1, §7): length and bytes, and whether it is in packed form (§5.7).
+/// With level 4 the shorter of the §5 form and the packed form is chosen.
 fn legend_field(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String], entropy: bool) -> (Vec<u8>, bool) {
     let raw = legend_body(keys, shapes, values, tokens, None);
     let mut packed = Vec::new();
@@ -549,8 +549,8 @@ fn legend_field(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: 
     (out, is_packed)
 }
 
-/// Legenda (§5) in byte; vuota se non contiene nulla. Con `text`, i byte di chiavi e token
-/// vanno lì e nel risultato restano conteggi, lunghezze, forme e valori (§5.7).
+/// Legend (§5) as bytes; empty if it contains nothing. With `text`, the key and token bytes
+/// go there and the result keeps counts, lengths, shapes and values (§5.7).
 fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String], mut text: Option<&mut Vec<u8>>) -> Vec<u8> {
     if keys.is_empty() && shapes.is_empty() && values.is_empty() && tokens.is_empty() {
         return Vec::new();
@@ -580,7 +580,7 @@ fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &
     out
 }
 
-/// Stringa come TSTR se la forma tokenizzata è più corta, altrimenti STR.
+/// String as TSTR if the tokenized form is shorter, otherwise STR.
 fn put_str(out: &mut Vec<u8>, s: &str, vocab: &Vocab) {
     let parts = vocab.tokenize(s);
     let tstr_len = tag_len(parts.len() as u64)
@@ -615,7 +615,7 @@ fn scalar_bytes(v: &Value) -> Vec<u8> {
     out
 }
 
-/// Valori senza riferimenti alla legenda (§6), anche per la sezione valori (§5.3).
+/// Values without legend references (§6), also for the values section (§5.3).
 fn put_scalar(out: &mut Vec<u8>, v: &Value) {
     match v {
         Value::Null => put_tag(out, T_CONST, 0),
@@ -624,7 +624,7 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
         Value::Int(n) if *n >= 0 => put_tag(out, T_UINT, *n as u64),
         Value::Int(n) => put_tag(out, T_NINT, (!*n) as u64),
         Value::Float(f) => {
-            // decimale (§6.6) se più corto; poi f32 quando il valore non cambia, altrimenti f64.
+            // decimal (§6.6) if shorter; then f32 when the value does not change, otherwise f64.
             let narrow = *f as f32;
             let bin_len = if f64::from(narrow) == *f { 5 } else { 9 };
             let dec = crate::wire::dec_float(*f).filter(|&(m, _)| {
@@ -676,7 +676,7 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
                 put_varint(out, u64::from(d.scale));
             }
             Err(_) => {
-                // Complemento a due big-endian, minimo numero di byte (1..=16).
+                // Big-endian two's complement, minimum number of bytes (1..=16).
                 let b = d.mantissa.to_be_bytes();
                 let mut i = 0;
                 while i < 15 && ((b[i] == 0x00 && b[i + 1] & 0x80 == 0) || (b[i] == 0xFF && b[i + 1] & 0x80 != 0)) {
@@ -698,7 +698,7 @@ mod tests {
     use crate::encode_ref;
     use crate::value::{Date, Decimal, Value};
 
-    /// PRNG a seme fisso (xorshift64*), senza dipendenze.
+    /// Fixed-seed PRNG (xorshift64*), dependency-free.
     struct Rng(u64);
 
     impl Rng {
@@ -812,7 +812,7 @@ mod tests {
         ])
     }
 
-    /// Dataset a tre forme: utenti, ordini (con mappe e liste annidate), log.
+    /// Three-shape dataset: users, orders (with nested maps and lists), logs.
     fn dataset(rng: &mut Rng, n: usize) -> Vec<Value> {
         (0..n)
             .map(|i| match i % 3 {
@@ -824,7 +824,7 @@ mod tests {
     }
 
     fn random_value(rng: &mut Rng, depth: u32) -> Value {
-        // Oltre la profondità 4 solo scalari: radice a profondità 0, nidificazione ≤ 5.
+        // Beyond depth 4 only scalars: root at depth 0, nesting ≤ 5.
         let kinds = if depth >= 5 { 10 } else { 12 };
         match rng.below(kinds) {
             0 => Value::Null,
@@ -895,21 +895,21 @@ mod tests {
 
     #[test]
     fn l4_splits_oversized_blocks() {
-        // con cfg(test) BLOCK_CAP = 4096: 500 utenti superano il limite e vanno in più blocchi
+        // with cfg(test) BLOCK_CAP = 4096: 500 users exceed the limit and go into multiple blocks
         let mut rng = Rng(11);
         let roots: Vec<Value> = (0..500).map(|i| user(&mut rng, i)).collect();
         let opts = EncodeOptions { entropy: true, value_refs: false, tokens: false, index: true, ..EncodeOptions::default() };
         let bytes = encode(&roots, &opts);
-        let back = crate::decode::decode(&bytes).expect("decodifica");
+        let back = crate::decode::decode(&bytes).expect("decode");
         assert!(back == roots);
-        // l'indice in coda: offset a 8 byte, poi il numero di blocchi
+        // the trailing index: 8-byte offset, then the number of blocks
         let at = u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().unwrap()) as usize;
         let nblocks = crate::wire::Reader::new(&bytes[at..]).varint().unwrap();
-        assert!(nblocks > 1, "un solo blocco");
+        assert!(nblocks > 1, "only one block");
     }
 
-    /// Livello 4: legenda impacchettata quando conviene (flag 6 dell'header, flag 2 del blocco
-    /// con la copia), in forma di §5 altrimenti; un campo danneggiato dà errore, non panico.
+    /// Level 4: packed legend when it pays off (header flag 6, block flag 2
+    /// with the copy), §5 form otherwise; a damaged field gives an error, not a panic.
     #[test]
     fn l4_packs_the_legend() {
         let legend_len = |bytes: &[u8]| crate::wire::Reader::new(&bytes[6..]).varint().unwrap();
@@ -919,10 +919,10 @@ mod tests {
         let wide = vec![row(1), row(2), row(3)];
         let bytes = encode(&wide, &l4);
         let (n4, n) = (legend_len(&bytes), legend_len(&encode(&wide, &plain)));
-        assert!(bytes[5] & crate::value::F_LEGEND_PACKED != 0 && n4 < n / 2, "impacchettata {n4}, forma di §5 {n}");
-        assert!(crate::decode::decode(&bytes).expect("decodifica") == wide);
+        assert!(bytes[5] & crate::value::F_LEGEND_PACKED != 0 && n4 < n / 2, "packed {n4}, §5 form {n}");
+        assert!(crate::decode::decode(&bytes).expect("decode") == wide);
         for cut in 6..6 + n4 as usize {
-            assert!(crate::decode::decode(&bytes[..cut]).is_err(), "troncato a {cut}");
+            assert!(crate::decode::decode(&bytes[..cut]).is_err(), "truncated at {cut}");
         }
         for i in 5..8 + n4 as usize {
             for bit in 0..8 {
@@ -931,25 +931,25 @@ mod tests {
                 let _ = crate::decode::decode(&bad);
             }
         }
-        // una legenda minuscola resta nella forma di §5: stessi byte, flag a zero
+        // a tiny legend stays in the §5 form: same bytes, flag zero
         let small = vec![Value::Map(vec![("a".into(), Value::Int(1))])];
         let bytes = encode(&small, &l4);
         assert_eq!(legend_len(&bytes), legend_len(&encode(&small, &plain)));
         assert_eq!(bytes[5] & crate::value::F_LEGEND_PACKED, 0);
-        assert!(crate::decode::decode(&bytes).expect("decodifica") == small);
+        assert!(crate::decode::decode(&bytes).expect("decode") == small);
     }
 
     fn check(roots: &[Value], opts: &EncodeOptions) {
         let fast = encode(roots, opts);
         let reference = encode_ref::encode(roots, &to_ref(opts));
         if opts.tokens {
-            // Il vocabolario può cambiare (potatura): si chiede il giro completo e di non pesare di più.
-            let back = crate::decode::decode(&fast).expect("decodifica");
-            // Confronto sui byte ricodificati: NaN != NaN come Value.
-            assert!(encode(&back, opts) == fast, "giro completo fallito con {opts:?}");
-            assert!(fast.len() <= reference.len(), "più pesante del riferimento con {opts:?}: {} > {}", fast.len(), reference.len());
+            // The vocabulary may change (pruning): require a full round trip and no larger size.
+            let back = crate::decode::decode(&fast).expect("decode");
+            // Compare on the re-encoded bytes: NaN != NaN as Value.
+            assert!(encode(&back, opts) == fast, "round trip failed with {opts:?}");
+            assert!(fast.len() <= reference.len(), "heavier than the reference with {opts:?}: {} > {}", fast.len(), reference.len());
         } else {
-            assert!(fast == reference, "byte diversi dal riferimento con {opts:?}");
+            assert!(fast == reference, "bytes differ from the reference with {opts:?}");
         }
     }
 

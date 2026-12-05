@@ -1,5 +1,5 @@
 #!/bin/sh
-# Compila l'addon ed esegue i test condivisi.
+# Build the addon and run the shared tests.
 set -e
 cd "$(dirname "$0")"
 node build.mjs > /dev/null

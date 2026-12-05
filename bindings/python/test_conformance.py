@@ -1,6 +1,6 @@
-"""Test di conformità del binding Python sui vettori in conformance/vectors.json.
+"""Conformance test for the Python binding against the vectors in conformance/vectors.json.
 
-Uso: python test_conformance.py <percorso di vectors.json>
+Usage: python test_conformance.py <path to vectors.json>
 """
 import datetime as dt
 import decimal
@@ -13,7 +13,7 @@ import dedup
 UTC = dt.timezone.utc
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
 DAY_EPOCH = dt.date(1970, 1, 1)
-# Opzioni predefinite delle API Python: si verificano solo le codifiche che le usano (level4 a parte).
+# Default options of the Python APIs: only encodings that use them are checked (level4 aside).
 DEFAULT_OPTS = {"shapes": True, "value_refs": True, "tokens": True, "block_roots": 0,
                 "index": False, "crc": False, "legend_copy_every": 0}
 
@@ -28,7 +28,7 @@ def fail(name, msg):
 
 
 def native(v):
-    """Valore tipizzato del vettore -> oggetto Python."""
+    """Typed vector value -> Python object."""
     tag = v[0]
     if tag == "null":
         return None
@@ -58,33 +58,33 @@ def native(v):
         return dt.time(us // 3_600_000_000, us // 60_000_000 % 60,
                        us // 1_000_000 % 60, us % 1_000_000)
     if tag == "dec":
-        # Stringa esatta: mantissa × 10^(−scala), senza arrotondamenti del contesto decimal.
+        # Exact string: mantissa × 10^(−scale), with no rounding from the decimal context.
         return decimal.Decimal(f"{int(v[1])}E{-v[2]}")
-    raise ValueError(f"tag sconosciuto: {tag}")
+    raise ValueError(f"unknown tag: {tag}")
 
 
 def same(exp, got, path):
-    """Confronto profondo: float per bit, tipi esatti, datetime per valore e fuso, ordine delle chiavi."""
+    """Deep comparison: floats by bits, exact types, datetimes by value and timezone, key order."""
     if type(exp) is not type(got):
-        raise Mismatch(f"{path}: tipo {type(exp).__name__} atteso, {type(got).__name__} ottenuto")
+        raise Mismatch(f"{path}: expected type {type(exp).__name__}, got {type(got).__name__}")
     if isinstance(exp, float):
         if struct.pack(">d", exp) != struct.pack(">d", got):
-            raise Mismatch(f"{path}: float {exp!r} diverso per bit da {got!r}")
+            raise Mismatch(f"{path}: float {exp!r} differs bitwise from {got!r}")
     elif isinstance(exp, list):
         if len(exp) != len(got):
-            raise Mismatch(f"{path}: lunghezza {len(exp)} atteso, {len(got)} ottenuta")
+            raise Mismatch(f"{path}: expected length {len(exp)}, got {len(got)}")
         for i, (e, g) in enumerate(zip(exp, got)):
             same(e, g, f"{path}[{i}]")
     elif isinstance(exp, dict):
         if list(exp) != list(got):
-            raise Mismatch(f"{path}: chiavi {list(exp)} attese, {list(got)} ottenute")
+            raise Mismatch(f"{path}: expected keys {list(exp)}, got {list(got)}")
         for k in exp:
             same(exp[k], got[k], f"{path}.{k}")
     elif isinstance(exp, dt.datetime):
         if exp != got or exp.utcoffset() != got.utcoffset():
-            raise Mismatch(f"{path}: datetime {exp!r} diverso da {got!r}")
+            raise Mismatch(f"{path}: datetime {exp!r} differs from {got!r}")
     elif exp != got:
-        raise Mismatch(f"{path}: {exp!r} atteso, {got!r} ottenuto")
+        raise Mismatch(f"{path}: expected {exp!r}, got {got!r}")
 
 
 def is_default(opts):
@@ -93,12 +93,12 @@ def is_default(opts):
 
 def main():
     if len(sys.argv) != 2:
-        print("uso: python test_conformance.py <vectors.json>")
+        print("usage: python test_conformance.py <vectors.json>")
         sys.exit(2)
     with open(sys.argv[1], encoding="utf-8") as f:
         doc = json.load(f)
     if doc["format"] != 0:
-        fail("vectors.json", f"formato {doc['format']}, atteso 0")
+        fail("vectors.json", f"format {doc['format']}, expected 0")
 
     n_cases = n_dec = n_enc = n_inv = 0
     for case in doc["cases"]:
@@ -106,7 +106,7 @@ def main():
         try:
             roots = [native(r) for r in case["roots"]]
         except Exception as exc:
-            fail(name, f"radici non costruibili: {exc!r}")
+            fail(name, f"cannot build roots: {exc!r}")
         for enc in case["encodings"]:
             hex_ = enc["hex"]
             try:
@@ -114,7 +114,7 @@ def main():
             except Exception as exc:
                 fail(name, f"decode {hex_}: {exc!r}")
             try:
-                same(roots, got, "radici")
+                same(roots, got, "roots")
             except Mismatch as exc:
                 fail(name, f"decode {hex_}: {exc}")
             n_dec += 1
@@ -125,7 +125,7 @@ def main():
                 except Exception as exc:
                     fail(name, f"encode level4={level4}: {exc!r}")
                 if out != hex_:
-                    fail(name, f"encode level4={level4}: {out} invece di {hex_}")
+                    fail(name, f"encode level4={level4}: {out} instead of {hex_}")
                 n_enc += 1
         n_cases += 1
 
@@ -137,10 +137,10 @@ def main():
             n_inv += 1
             continue
         except Exception as exc:
-            fail(inv["name"], f"errore non ValueError: {exc!r}")
-        fail(inv["name"], "decodificato senza errore")
+            fail(inv["name"], f"error is not ValueError: {exc!r}")
+        fail(inv["name"], "decoded without error")
 
-    print(f"casi {n_cases}, decodifiche {n_dec}, codifiche {n_enc}, invalidi {n_inv}")
+    print(f"cases {n_cases}, decoded {n_dec}, encoded {n_enc}, invalid {n_inv}")
     print("python conformance: ok")
 
 

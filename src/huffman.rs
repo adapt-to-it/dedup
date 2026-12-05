@@ -1,25 +1,25 @@
-//! Huffman canonico per un flusso di byte (SPEC §7.1, modi 0/1/2).
+//! Canonical Huffman for a byte stream (SPEC §7.1, modes 0/1/2).
 use crate::value::Error;
 use crate::wire::{put_varint, varint_len, Reader};
 
-/// Lunghezza massima di un codice, in bit.
+/// Maximum code length, in bits.
 pub const MAX_CODE_LEN: u8 = 12;
 
-/// Somma massima delle lunghezze originali dei flussi di un blocco (SPEC §7.1).
+/// Maximum sum of the original stream lengths in a block (SPEC §7.1).
 pub const MAX_STREAM_LEN: usize = 1 << 28;
 
-/// Scrive un flusso scegliendo il più corto fra i modi 0–3.
-/// `lz` è il match finder del blocco: riceve ogni flusso, che diventa storia per i successivi.
+/// Writes a stream using the shortest of modes 0–3.
+/// `lz` is the block's match finder: it receives every stream, which becomes history for later ones.
 pub fn put_stream(out: &mut Vec<u8>, raw: &[u8], lz: &mut crate::lz::LzEncoder) {
     let plan = plan_basic(raw);
-    // il corpo LZ si scrive solo se batte i modi 0–2
+    // the LZ body is written only if it beats modes 0–2
     if lz.put_body_within(out, raw, plan.total) {
         return;
     }
     write_basic(out, raw, &plan);
 }
 
-/// Istogramma a quattro tabelle u32 (i flussi stanno sotto 2^28 byte).
+/// Four-table u32 histogram (streams are under 2^28 bytes).
 fn histogram(raw: &[u8]) -> [u64; 256] {
     let mut t = [[0u32; 256]; 4];
     let mut ch = raw.chunks_exact(16);
@@ -49,16 +49,16 @@ fn histogram(raw: &[u8]) -> [u64; 256] {
     f
 }
 
-/// Modo scelto per un flusso e byte esatti che `put_basic` scriverebbe.
+/// Mode chosen for a stream and the exact byte count `put_basic` would write.
 pub(crate) struct Plan {
-    /// byte totali che put_basic scrive
+    /// total bytes put_basic writes
     pub(crate) total: usize,
-    /// 0 vuoto/raw, 1 huffman, 2 costante
+    /// 0 empty/raw, 1 huffman, 2 constant
     mode: u8,
     lens: [u8; 256],
     nsym: usize,
     nb: usize,
-    /// tabella a intervallo `(lo, hi)` invece che a coppie
+    /// range table `(lo, hi)` instead of pairs
     range: Option<(u8, u8)>,
 }
 
@@ -78,7 +78,7 @@ pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     let lens = code_lengths(&freq);
     let nbits: u64 = (0..256).map(|s| freq[s] * lens[s] as u64).sum();
     let nb = nbits.div_ceil(8) as usize;
-    // tabella: la più corta fra coppie e intervallo (un nibble per simbolo fra `lo` e `hi`)
+    // table: the shorter of pairs and range (one nibble per symbol between `lo` and `hi`)
     let lo = freq.iter().position(|&f| f > 0).unwrap();
     let hi = freq.iter().rposition(|&f| f > 0).unwrap();
     let pairs = varint_len(nsym as u64) + 2 * nsym;
@@ -97,7 +97,7 @@ pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     p
 }
 
-/// Scrive un flusso con i soli modi 0–2 (anche i sotto-flussi del modo LZ).
+/// Writes a stream using only modes 0–2 (also used for the LZ mode's sub-streams).
 pub fn put_basic(out: &mut Vec<u8>, raw: &[u8]) {
     let plan = plan_basic(raw);
     write_basic(out, raw, &plan);
@@ -123,7 +123,7 @@ pub(crate) fn write_basic(out: &mut Vec<u8>, raw: &[u8], p: &Plan) {
     let mut syms: Vec<(u8, u8)> = (0..256).filter(|&s| lens[s] > 0).map(|s| (lens[s], s as u8)).collect();
     syms.sort_unstable();
     let codes = canonical_codes(&syms);
-    // codice << 4 | lunghezza in una sola parola
+    // code << 4 | length in a single word
     let mut tab = [0u32; 256];
     for (&(len, sym), &c) in syms.iter().zip(&codes) {
         tab[sym as usize] = c << 4 | len as u32;
@@ -178,8 +178,8 @@ pub(crate) fn write_basic(out: &mut Vec<u8>, raw: &[u8], p: &Plan) {
     out.truncate(base + pos);
 }
 
-/// Legge un flusso in uno qualsiasi dei modi 0–3 e lo aggiunge a `hist`, la storia del blocco.
-/// Restituisce l'intervallo del flusso dentro `hist`.
+/// Reads a stream in any of modes 0–3 and appends it to `hist`, the block history.
+/// Returns the stream's range within `hist`.
 pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<std::ops::Range<usize>, Error> {
     let len = read_len(r)?;
     if len > MAX_STREAM_LEN - hist.len().min(MAX_STREAM_LEN) {
@@ -193,12 +193,12 @@ pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<std::ops::Range
     Ok(start..hist.len())
 }
 
-/// Legge un flusso con i soli modi 0–2.
+/// Reads a stream in modes 0–2 only.
 pub fn read_basic(r: &mut Reader) -> Result<Vec<u8>, Error> {
     read_basic_max(r, MAX_STREAM_LEN)
 }
 
-/// Come `read_basic`, rifiutando lunghezze oltre `max` prima di allocare.
+/// Like `read_basic`, rejecting lengths above `max` before allocating.
 pub fn read_basic_max(r: &mut Reader, max: usize) -> Result<Vec<u8>, Error> {
     let len = read_len(r)?;
     if len > max {
@@ -218,7 +218,7 @@ fn read_len(r: &mut Reader) -> Result<usize, Error> {
     Ok(len)
 }
 
-/// Aggiunge a `out` i `len` byte di un corpo nei modi 0–2.
+/// Appends to `out` the `len` bytes of a body in modes 0–2.
 fn read_mode(r: &mut Reader, mode: u8, len: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     match mode {
         0 => out.extend_from_slice(r.take(len)?),
@@ -232,8 +232,8 @@ fn read_mode(r: &mut Reader, mode: u8, len: usize, out: &mut Vec<u8>) -> Result<
     Ok(())
 }
 
-/// Somma delle lunghezze dichiarate dagli `n` flussi (modi 0–3) all'inizio di `data`, senza decodificarli:
-/// serve a riservare la storia del blocco in una volta. Non valida: `None` se la struttura non torna.
+/// Sum of the lengths declared by the first `n` streams (modes 0–3) in `data`, without decoding them:
+/// used to reserve the block history in one go. Does not validate: `None` if the structure is inconsistent.
 pub fn total_len(data: &[u8], n: usize) -> Option<usize> {
     fn skip(r: &mut Reader, lz: bool) -> Option<usize> {
         let len = read_len(r).ok()?;
@@ -270,8 +270,8 @@ pub fn total_len(data: &[u8], n: usize) -> Option<usize> {
     (total <= MAX_STREAM_LEN).then_some(total)
 }
 
-/// Lunghezze di codice per le frequenze, con limite `MAX_CODE_LEN`:
-/// se l'albero è troppo profondo, le frequenze si dimezzano (minimo 1) e si riprova.
+/// Code lengths for the frequencies, capped at `MAX_CODE_LEN`:
+/// if the tree is too deep, the frequencies are halved (minimum 1) and it retries.
 fn code_lengths(raw_freq: &[u64; 256]) -> [u8; 256] {
     let mut freq = *raw_freq;
     loop {
@@ -287,8 +287,8 @@ fn code_lengths(raw_freq: &[u64; 256]) -> [u8; 256] {
     }
 }
 
-/// Lunghezze di Huffman non limitate (almeno due simboli con frequenza > 0).
-/// Due code ordinate per (peso, id): stessa sequenza di estrazioni dell'heap, quindi stesso albero.
+/// Unlimited Huffman lengths (at least two symbols with frequency > 0).
+/// Two queues ordered by (weight, id): same extraction sequence as the heap, hence the same tree.
 fn huffman_lengths(freq: &[u64; 256]) -> [u8; 256] {
     let mut leaves: [(u64, u16); 256] = [(0, 0); 256];
     let mut n = 0;
@@ -300,7 +300,7 @@ fn huffman_lengths(freq: &[u64; 256]) -> [u8; 256] {
     }
     let leaves = &mut leaves[..n];
     leaves.sort_unstable();
-    // nodi interni: peso e figli (id < 256 foglia, altrimenti 256 + indice interno)
+    // internal nodes: weight and children (id < 256 is a leaf, otherwise 256 + internal index)
     let mut iw = [0u64; 256];
     let mut kids = [(0u16, 0u16); 256];
     let (mut li, mut ii, mut ni) = (0usize, 0usize, 0usize);
@@ -331,7 +331,7 @@ fn huffman_lengths(freq: &[u64; 256]) -> [u8; 256] {
     lens
 }
 
-/// Codici canonici per coppie (lunghezza, simbolo) già ordinate.
+/// Canonical codes for already-sorted (length, symbol) pairs.
 fn canonical_codes(syms: &[(u8, u8)]) -> Vec<u32> {
     let mut codes = Vec::with_capacity(syms.len());
     let mut code: u32 = 0;
@@ -346,12 +346,12 @@ fn canonical_codes(syms: &[(u8, u8)]) -> Vec<u32> {
     codes
 }
 
-/// Lunghezze di codice di un corpo in modo 1, nelle due forme della tabella (SPEC §7.1).
+/// Code lengths of a mode 1 body, in the table's two shapes (SPEC §7.1).
 fn read_lengths(r: &mut Reader) -> Result<[u8; 256], Error> {
     let mut lens = [0u8; 256];
     let n = r.varint()?;
     if n == 0 {
-        // intervallo: un nibble per simbolo fra `lo` e `hi`, 0 = assente
+        // range: one nibble per symbol between `lo` and `hi`, 0 = absent
         let (lo, hi) = (r.u8()? as usize, r.u8()? as usize);
         if lo > hi {
             return Err(Error::BadBlock);
@@ -360,7 +360,7 @@ fn read_lengths(r: &mut Reader) -> Result<[u8; 256], Error> {
         for (i, l) in lens[lo..=hi].iter_mut().enumerate() {
             *l = (nib[i / 2] >> (4 * (i & 1))) & 15;
         }
-        // estremi presenti, nibble di riempimento a zero
+        // endpoints present, padding nibble zero
         let pad = (hi - lo) % 2 == 0 && nib[nib.len() - 1] >> 4 != 0;
         if lens[lo] == 0 || lens[hi] == 0 || pad || lens[lo..=hi].iter().any(|&l| l > MAX_CODE_LEN) {
             return Err(Error::BadBlock);
@@ -381,7 +381,7 @@ fn read_lengths(r: &mut Reader) -> Result<[u8; 256], Error> {
     Ok(lens)
 }
 
-/// Corpo in modo 1: tabella, lunghezza del flusso di bit, bit. Aggiunge `len` byte a `out`.
+/// Mode 1 body: table, bitstream length, bits. Appends `len` bytes to `out`.
 fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Error> {
     let lens = read_lengths(r)?;
     let mut count = [0usize; MAX_CODE_LEN as usize + 1];
@@ -394,8 +394,8 @@ fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Err
     }
     let maxl = (1..count.len()).rev().find(|&l| count[l] > 0).unwrap() as u32;
 
-    // Tabella indicizzata dai `maxl` bit successivi: simbolo << 8 | lunghezza, 0 = nessun codice.
-    // I codici canonici crescono per (lunghezza, simbolo): `at[l]` è la prossima voce della lunghezza `l`.
+    // Table indexed by the next `maxl` bits: symbol << 8 | length, 0 = no code.
+    // Canonical codes increase by (length, symbol): `at[l]` is the next entry for length `l`.
     let mut at = [0usize; MAX_CODE_LEN as usize + 1];
     for l in 1..maxl as usize {
         at[l + 1] = at[l] + (count[l] << (maxl as usize - l));
@@ -411,7 +411,7 @@ fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Err
 
     let n_bytes = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     let bits = r.take(n_bytes)?;
-    // ogni simbolo occupa almeno un bit
+    // every symbol takes at least one bit
     if len > n_bytes * 8 {
         return Err(Error::Eof);
     }
@@ -424,14 +424,14 @@ fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Err
     res
 }
 
-/// Riempie `dst` con i simboli letti da `bits` (dal bit più significativo).
-/// `acc` tiene i prossimi bit allineati in alto; `nbits` conta quelli dei byte già presi da `bits`.
+/// Fills `dst` with the symbols read from `bits` (most significant bit first).
+/// `acc` holds the next bits aligned at the top; `nbits` counts those from bytes already taken from `bits`.
 fn decode_bits(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32, bits: &[u8], dst: &mut [u8]) -> Result<(), Error> {
     const MASK: usize = (1 << MAX_CODE_LEN) - 1;
     let shift = 64 - maxl;
     let (mut acc, mut nbits, mut pos) = (0u64, 0u32, 0usize);
     let mut i = 0usize;
-    // Tratto veloce: una ricarica di 8 byte lascia almeno 56 bit, quattro codici ne usano al più 48.
+    // Fast path: an 8-byte refill leaves at least 56 bits, and four codes use at most 48.
     while dst.len() - i >= 4 && bits.len() - pos >= 8 {
         let w = u64::from_be_bytes(bits[pos..pos + 8].try_into().unwrap());
         acc |= w >> nbits;
@@ -451,7 +451,7 @@ fn decode_bits(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32, bits: &[u8], dst: &m
         }
         i += 4;
     }
-    // Coda: un byte alla volta, con i controlli di fine dati.
+    // Tail: one byte at a time, with end-of-data checks.
     for d in &mut dst[i..] {
         while nbits <= 56 && pos < bits.len() {
             acc |= (bits[pos] as u64) << (56 - nbits);
@@ -470,7 +470,7 @@ fn decode_bits(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32, bits: &[u8], dst: &m
         nbits -= l;
         *d = (e >> 8) as u8;
     }
-    // i bit residui devono essere solo il padding dell'ultimo byte
+    // the remaining bits must be only the padding of the last byte
     if nbits as usize + 8 * (bits.len() - pos) >= 8 {
         return Err(Error::BadBlock);
     }
@@ -515,7 +515,7 @@ mod tests {
         enc
     }
 
-    /// Decodifica di riferimento del modo 1: un simbolo per giro, tabella a 12 bit.
+    /// Reference decoder for mode 1: one symbol per iteration, 12-bit table.
     fn read_huffman_ref(r: &mut Reader, len: usize) -> Result<Vec<u8>, Error> {
         let n = r.varint()?;
         if n > 256 {
@@ -534,7 +534,7 @@ mod tests {
             Ok(())
         };
         if n == 0 {
-            // forma a intervallo: i nibble si espandono in coppie
+            // range shape: nibbles expand into pairs
             let (lo, hi) = (r.u8()?, r.u8()?);
             if lo > hi {
                 return Err(Error::BadBlock);
@@ -600,7 +600,7 @@ mod tests {
         Ok(out)
     }
 
-    /// Stesso esito del riferimento (byte, errore, byte consumati) su corpi validi e corrotti.
+    /// Same outcome as the reference (bytes, error, bytes consumed) on valid and corrupted bodies.
     #[test]
     fn huffman_decoder_equals_reference() {
         let mut st = 0x1234_5678_9ABC_DEF1u64;
@@ -622,7 +622,7 @@ mod tests {
             }
             let mut body = enc[head + 1..].to_vec();
             let mut len = raw.len();
-            // un giro su quattro resta valido; gli altri cambiano byte, coda o lunghezza
+            // one round in four stays valid; the others alter bytes, tail or length
             match round % 4 {
                 0 => {}
                 1 => {
@@ -639,24 +639,24 @@ mod tests {
             let mut rb = Reader::new(&body);
             let mut out = vec![0xAA; 3];
             let got = read_huffman(&mut rb, len, &mut out).map(|()| out[3..].to_vec());
-            assert_eq!(got, want, "giro {round}");
+            assert_eq!(got, want, "round {round}");
             assert_eq!(&out[..3], [0xAA; 3]);
             if want.is_ok() {
                 assert_eq!(ra.remaining(), rb.remaining());
                 ok += 1;
             } else {
-                assert_eq!(out.len(), 3, "in errore `out` resta com'era");
+                assert_eq!(out.len(), 3, "on error `out` is left unchanged");
                 bad += 1;
             }
         }
-        assert!(ok > 500 && bad > 500, "{ok} validi, {bad} rifiutati");
+        assert!(ok > 500 && bad > 500, "{ok} valid, {bad} rejected");
     }
 
 
     use std::cmp::Reverse; use std::collections::BinaryHeap;
-/// Lunghezze di Huffman non limitate (almeno due simboli con frequenza > 0).
+/// Unlimited Huffman lengths (at least two symbols with frequency > 0).
 fn huffman_lengths_ref(freq: &[u64; 256]) -> [u8; 256] {
-    // i nodi 0..256 sono le foglie (indice = simbolo), poi i nodi interni
+    // nodes 0..256 are the leaves (index = symbol), then the internal nodes
     let mut parent: Vec<usize> = vec![usize::MAX; 256];
     let mut heap = BinaryHeap::new();
     for (s, &f) in freq.iter().enumerate() {
@@ -785,10 +785,10 @@ fn huffman_lengths_ref(freq: &[u64; 256]) -> [u8; 256] {
         roundtrip(&raw);
     }
 
-    /// La tabella usa la forma più corta, e una tabella a intervallo malformata è rifiutata.
+    /// The table uses the shortest shape, and a malformed range table is rejected.
     #[test]
     fn table_forms() {
-        // simboli vicini: intervallo (0, lo, hi, nibble); simboli lontani: coppie
+        // close symbols: range (0, lo, hi, nibbles); distant symbols: pairs
         let basic = |raw: &[u8]| {
             let mut enc = Vec::new();
             put_basic(&mut enc, raw);
@@ -805,10 +805,10 @@ fn huffman_lengths_ref(freq: &[u64; 256]) -> [u8; 256] {
         assert_eq!(lens(&[0, b'a', b'd', 0x21, 0x33]), Ok(vec![1, 2, 3, 3]));
         assert_eq!(lens(&[0, b'a', b'c', 0x21, 0x02]), Ok(vec![1, 2, 2, 0]));
         assert_eq!(lens(&[0, b'd', b'a', 0x21, 0x33]), Err(Error::BadBlock), "lo > hi");
-        assert_eq!(lens(&[0, b'a', b'd', 0x20, 0x33]), Err(Error::BadBlock), "estremo basso assente");
-        assert_eq!(lens(&[0, b'a', b'd', 0x21, 0x03]), Err(Error::BadBlock), "estremo alto assente");
-        assert_eq!(lens(&[0, b'a', b'c', 0x21, 0x32]), Err(Error::BadBlock), "riempimento non zero");
-        assert_eq!(lens(&[0, b'a', b'd', 0xD1, 0x33]), Err(Error::BadBlock), "lunghezza oltre 12");
+        assert_eq!(lens(&[0, b'a', b'd', 0x20, 0x33]), Err(Error::BadBlock), "low endpoint absent");
+        assert_eq!(lens(&[0, b'a', b'd', 0x21, 0x03]), Err(Error::BadBlock), "high endpoint absent");
+        assert_eq!(lens(&[0, b'a', b'c', 0x21, 0x32]), Err(Error::BadBlock), "non-zero padding");
+        assert_eq!(lens(&[0, b'a', b'd', 0xD1, 0x33]), Err(Error::BadBlock), "length above 12");
         assert_eq!(lens(&[0, b'a', b'd', 0x21]), Err(Error::Eof));
     }
 

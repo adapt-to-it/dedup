@@ -1,5 +1,5 @@
 #!/bin/sh
-# Verifica il binding Python sui vettori di conformità.
+# Check the Python binding against the conformance vectors.
 set -e
 cd "$(dirname "$0")/../.."
 export PYO3_USE_ABI3_FORWARD_COMPATIBILITY=1

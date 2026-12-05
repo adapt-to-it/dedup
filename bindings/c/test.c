@@ -1,4 +1,4 @@
-/* Test dell'interfaccia C: scrittura a eventi, rilettura, errori, ingresso corrotto. */
+/* C interface test: event-based writing, reading back, errors, corrupt input. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -14,7 +14,7 @@
 static void next(dd_reader *r, dd_event *ev, dd_event_type t) {
     int rc = dd_next(r, ev);
     if (rc != 1 || ev->type != t) {
-        fprintf(stderr, "atteso evento %d, ottenuto rc=%d tipo=%d\n", t, rc, rc == 1 ? ev->type : 0);
+        fprintf(stderr, "expected event %d, got rc=%d type=%d\n", t, rc, rc == 1 ? ev->type : 0);
         abort();
     }
 }
@@ -25,11 +25,11 @@ static void next_text(dd_reader *r, dd_event_type t, const char *lit) {
     assert(ev.len == strlen(lit) && memcmp(ev.data, lit, ev.len) == 0);
 }
 
-/* {"nome":"Ada è","n":-7,"x":1.5,"ok":true,"z":null,"b":<00 ff>,"l":[1,[2]],"t":...,"dec":-1/1000} */
+/* {"name":"Ada è","n":-7,"x":1.5,"ok":true,"z":null,"b":<00 ff>,"l":[1,[2]],"t":...,"dec":-1/1000} */
 static void write_sample(dd_writer *w) {
     static const uint8_t raw[] = {0x00, 0xff};
     OK(dd_map_begin(w));
-    OK(K(w, "nome")); OK(S(w, "Ada è"));
+    OK(K(w, "name")); OK(S(w, "Ada è"));
     OK(K(w, "n")); OK(dd_int(w, -7));
     OK(K(w, "x")); OK(dd_float(w, 1.5));
     OK(K(w, "ok")); OK(dd_bool(w, 1));
@@ -49,7 +49,7 @@ static void write_sample(dd_writer *w) {
 static void read_sample(dd_reader *r) {
     dd_event ev;
     next(r, &ev, DD_EV_MAP_BEGIN); assert(ev.len == 13);
-    next_text(r, DD_EV_KEY, "nome"); next_text(r, DD_EV_STR, "Ada è");
+    next_text(r, DD_EV_KEY, "name"); next_text(r, DD_EV_STR, "Ada è");
     next_text(r, DD_EV_KEY, "n"); next(r, &ev, DD_EV_INT); assert(ev.i == -7);
     next_text(r, DD_EV_KEY, "x"); next(r, &ev, DD_EV_FLOAT); assert(ev.f == 1.5);
     next_text(r, DD_EV_KEY, "ok"); next(r, &ev, DD_EV_BOOL); assert(ev.i == 1);
@@ -77,14 +77,14 @@ static void roundtrip(int level4) {
     dd_writer *w = dd_writer_new();
     assert(w);
     write_sample(w);
-    OK(dd_int(w, 42));          /* seconda radice */
-    OK(S(w, "terza"));          /* terza radice */
+    OK(dd_int(w, 42));          /* second root */
+    OK(S(w, "third"));          /* third root */
     uint8_t *buf = NULL;
     size_t len = 0;
     OK(dd_writer_finish(w, level4, &buf, &len));
     assert(buf && len > 4 && memcmp(buf, "DDUP", 4) == 0);
 
-    /* Il writer torna vuoto e riutilizzabile. */
+    /* The writer is left empty and reusable. */
     OK(dd_null(w));
     uint8_t *buf2 = NULL;
     size_t len2 = 0;
@@ -94,13 +94,13 @@ static void roundtrip(int level4) {
 
     dd_reader *r = NULL;
     OK(dd_reader_new(buf, len, &r));
-    dd_buf_free(buf, len); /* i byte di ingresso non servono più */
+    dd_buf_free(buf, len); /* the input bytes are no longer needed */
     read_sample(r);
     dd_event ev;
     next(r, &ev, DD_EV_INT); assert(ev.i == 42);
-    next_text(r, DD_EV_STR, "terza");
+    next_text(r, DD_EV_STR, "third");
     assert(dd_next(r, &ev) == 0);
-    assert(dd_next(r, &ev) == 0); /* resta alla fine */
+    assert(dd_next(r, &ev) == 0); /* stays at the end */
     dd_reader_free(r);
 }
 
@@ -126,22 +126,22 @@ static void float_specials(void) {
 static void errors(void) {
     uint8_t *buf = NULL; size_t len = 0;
     dd_writer *w = dd_writer_new();
-    assert(dd_list_end(w) == DD_ERR_STATE);              /* fine senza inizio */
+    assert(dd_list_end(w) == DD_ERR_STATE);              /* end without a begin */
     OK(dd_map_begin(w));
-    assert(dd_int(w, 1) == DD_ERR_STATE);                /* valore senza chiave */
-    assert(dd_list_end(w) == DD_ERR_STATE);              /* fine del tipo sbagliato */
+    assert(dd_int(w, 1) == DD_ERR_STATE);                /* value without a key */
+    assert(dd_list_end(w) == DD_ERR_STATE);              /* end of the wrong kind */
     OK(K(w, "a"));
-    assert(K(w, "b") == DD_ERR_STATE);                   /* due chiavi di fila */
-    assert(dd_map_end(w) == DD_ERR_STATE);               /* chiave pendente */
+    assert(K(w, "b") == DD_ERR_STATE);                   /* two keys in a row */
+    assert(dd_map_end(w) == DD_ERR_STATE);               /* pending key */
     assert(dd_writer_finish(w, 1, &buf, &len) == DD_ERR_STATE && buf == NULL);
     OK(dd_int(w, 1));
     assert(dd_key(w, "\xff", 1) == DD_ERR_UTF8);
     assert(dd_str(w, "x", 1) == DD_ERR_STATE);
     OK(dd_map_end(w));
-    assert(dd_key(w, "k", 1) == DD_ERR_STATE);           /* chiave fuori da una mappa */
+    assert(dd_key(w, "k", 1) == DD_ERR_STATE);           /* key outside a map */
     assert(dd_str(w, "\xc3", 1) == DD_ERR_UTF8);
     assert(dd_str(w, NULL, 3) == DD_ERR_ARG);
-    OK(dd_str(w, NULL, 0));                               /* stringa vuota */
+    OK(dd_str(w, NULL, 0));                               /* empty string */
     OK(dd_writer_finish(w, 0, &buf, &len));
     dd_buf_free(buf, len);
     dd_writer_free(w);

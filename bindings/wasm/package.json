@@ -1,7 +1,7 @@
 {
   "name": "dedup-format-wasm",
   "version": "0.1.0",
-  "description": "deDUP: formato binario compatto per il trasferimento di dati strutturati (WebAssembly, per browser e Node)",
+  "description": "deDUP: a compact binary format for transferring structured data (WebAssembly, for browsers and Node)",
   "type": "module",
   "exports": {
     ".": {
@@ -11,11 +11,42 @@
     }
   },
   "types": "index.d.ts",
-  "files": ["index.d.ts", "pkg/node", "pkg/web", "README.md", "LICENSE.md", "NOTICE", "COMMERCIAL.md"],
+  "files": [
+    "index.d.ts",
+    "pkg/node",
+    "pkg/web",
+    "README.md",
+    "LICENSE.md",
+    "NOTICE",
+    "COMMERCIAL.md"
+  ],
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node test.mjs"
   },
   "license": "PolyForm-Noncommercial-1.0.0",
-  "repository": { "type": "git", "url": "git+https://github.com/adapt-to-it/dedup.git" }
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/adapt-to-it/dedup.git"
+  },
+  "keywords": [
+    "serialization",
+    "binary-format",
+    "json-alternative",
+    "compression",
+    "deduplication",
+    "messagepack",
+    "cbor",
+    "columnar",
+    "huffman",
+    "data-transfer",
+    "webassembly",
+    "wasm",
+    "browser"
+  ],
+  "homepage": "https://github.com/adapt-to-it/dedup#readme",
+  "bugs": {
+    "url": "https://github.com/adapt-to-it/dedup/issues"
+  },
+  "author": "adapt-to-it"
 }

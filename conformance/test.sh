@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rigenera i vettori dal core Rust e li verifica con il test di riferimento.
+# Regenerate the vectors from the Rust core and check them with the reference test.
 set -e
 cd "$(dirname "$0")/.."
 cargo run -q --release --example conformance

@@ -7,7 +7,7 @@ use crate::value::{
 };
 use crate::wire::Reader;
 
-/// Tutti i valori radice del messaggio, in ordine.
+/// All root values of the message, in order.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     let (flags, mut global, start) = header(bytes)?;
     let end = if flags & F_INDEX != 0 { index_offset(bytes, start)? } else { bytes.len() };
@@ -21,8 +21,8 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     Ok(out)
 }
 
-/// Valori radice del solo blocco `block` (da 0), tramite indice e trailer.
-/// `Err(Error::BadBlock)` se il messaggio non ha indice o `block` è fuori intervallo.
+/// Root values of block `block` only (0-based), via the index and trailer.
+/// `Err(Error::BadBlock)` if the message has no index or `block` is out of range.
 pub fn decode_block(bytes: &[u8], block_no: usize) -> Result<Vec<Value>, Error> {
     let (flags, mut global, start) = header(bytes)?;
     if flags & F_INDEX == 0 {
@@ -41,7 +41,7 @@ pub fn decode_block(bytes: &[u8], block_no: usize) -> Result<Vec<Value>, Error> 
     block(&mut body, &mut global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)
 }
 
-/// Header (§4.1) e legenda globale. Ritorna flag, legenda e posizione dopo l'header.
+/// Header (§4.1) and global legend. Returns flags, legend and the position after the header.
 fn header(bytes: &[u8]) -> Result<(u8, Legend, usize), Error> {
     let mut r = Reader::new(bytes);
     if r.take(4)? != &MAGIC[..] {
@@ -59,7 +59,7 @@ fn header(bytes: &[u8]) -> Result<(u8, Legend, usize), Error> {
     Ok((flags, global, r.pos))
 }
 
-/// Offset dell'indice letto dal trailer (§8); deve cadere tra `body_start` e il trailer.
+/// Index offset read from the trailer (§8); must fall between `body_start` and the trailer.
 fn index_offset(bytes: &[u8], body_start: usize) -> Result<usize, Error> {
     let n = bytes.len();
     if n < 8 {
@@ -74,7 +74,7 @@ fn index_offset(bytes: &[u8], body_start: usize) -> Result<usize, Error> {
     Ok(off)
 }
 
-/// Offset del blocco `block` letto dall'indice (§8); `None` se fuori intervallo.
+/// Offset of block `block` read from the index (§8); `None` if out of range.
 fn index_entry(bytes: &[u8], at: usize, block: u64) -> Result<Option<u64>, Error> {
     let mut ir = Reader { buf: &bytes[..bytes.len() - 8], pos: at };
     let count = ir.varint()?;
@@ -92,8 +92,8 @@ fn index_entry(bytes: &[u8], at: usize, block: u64) -> Result<Option<u64>, Error
     Ok(Some(found))
 }
 
-/// Un blocco (§7): Δlegenda opzionale, valori radice, CRC opzionale.
-/// Una copia della legenda globale sostituisce `global` da questo blocco in poi.
+/// A block (§7): optional Δlegend, root values, optional CRC.
+/// A copy of the global legend replaces `global` from this block onward.
 fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Vec<Value>, Error> {
     let start = r.pos;
     let flags = r.u8()?;
@@ -119,7 +119,7 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
     }
     let empty = Legend::default();
     let scope = Scope { g: &*global, d: delta.as_ref().unwrap_or(&empty) };
-    // Livello 4 (§7.1): i valori si costruiscono direttamente dalle colonne.
+    // Level 4 (§7.1): values are built directly from the columns.
     if ent {
         let lens: Vec<usize> = scope.g.shapes.iter().chain(scope.d.shapes.iter()).map(|s| s.len()).collect();
         return crate::entropy::unpack_values(data, count, &lens, &scope);
@@ -135,7 +135,7 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
     Ok(out)
 }
 
-/// Spazio degli indici (§5.5): la globale, poi la Δlegenda del blocco.
+/// Index space (§5.5): the global legend, then the block's Δlegend.
 pub(crate) struct Scope<'a> {
     g: &'a Legend,
     d: &'a Legend,
@@ -171,8 +171,8 @@ fn pick<'b, T>(g: &'b [T], d: &'b [T], i: u64) -> Option<&'b T> {
     }
 }
 
-/// Un valore del corpo (§6).
-/// Annidamento massimo accettato (SPEC §7.1, limiti del decoder).
+/// A body value (§6).
+/// Maximum accepted nesting (SPEC §7.1, decoder limits).
 pub const MAX_DEPTH: usize = 512;
 
 fn value(r: &mut Reader, s: &Scope) -> Result<Value, Error> {
@@ -237,7 +237,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
     }
 }
 
-/// Valori senza riferimenti alla legenda: usati anche nella sezione valori (§5.3).
+/// Values without legend references: also used in the values section (§5.3).
 fn scalar(r: &mut Reader, ty: u8, low: u8) -> Result<Value, Error> {
     let tag = ty << 4 | low;
     match ty {
@@ -319,7 +319,7 @@ fn scalar(r: &mut Reader, ty: u8, low: u8) -> Result<Value, Error> {
                         return Err(Error::BadTag(tag));
                     }
                     let b = r.take(n as usize)?;
-                    // Complemento a due: si parte dal segno del primo byte e si scorre big-endian.
+                    // Two's complement: start from the sign of the first byte and scan big-endian.
                     let mut mantissa: i128 = if b.first().map_or(false, |x| x & 0x80 != 0) { -1 } else { 0 };
                     for &x in b {
                         mantissa = (mantissa << 8) | x as i128;
@@ -338,8 +338,8 @@ fn read_scale(r: &mut Reader) -> Result<u32, Error> {
     u32::try_from(r.varint()?).map_err(|_| Error::BadVarint)
 }
 
-/// Campo legenda (§4.1, §7): lunghezza e byte. `packed` = forma impacchettata (§5.7):
-/// due flussi, il testo di chiavi e token e il resto della legenda.
+/// Legend field (§4.1, §7): length and bytes. `packed` = packed form (§5.7):
+/// two streams, the text of keys and tokens and the rest of the legend.
 fn legend_field(r: &mut Reader, packed: bool) -> Result<Legend, Error> {
     let n = r.varint()?;
     let body = take64(r, n)?;
@@ -358,7 +358,7 @@ fn legend_field(r: &mut Reader, packed: bool) -> Result<Legend, Error> {
     Ok(legend)
 }
 
-/// Legenda (§5): quattro sezioni in ordine. Lunghezza 0 = legenda vuota.
+/// Legend (§5): four sections in order. Length 0 = empty legend.
 fn legend_bytes(s: &[u8]) -> Result<Legend, Error> {
     if s.is_empty() {
         return Ok(Legend::default());
@@ -366,7 +366,7 @@ fn legend_bytes(s: &[u8]) -> Result<Legend, Error> {
     read_legend(&mut Reader::new(s), None)
 }
 
-/// Con `text`, i byte di chiavi e token si leggono da lì invece che da `r`.
+/// With `text`, the key and token bytes are read from there instead of from `r`.
 fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Result<Legend, Error> {
     let nk = r.varint()?;
     let mut keys = Vec::with_capacity(cap(nk, r));
@@ -406,12 +406,12 @@ fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Res
     Ok(Legend { keys, shapes, values, tokens })
 }
 
-/// Errore di fine dati dentro un blocco: il blocco è troncato o sfora i suoi dati.
+/// End-of-data error inside a block: the block is truncated or overruns its data.
 fn bad_eof(e: Error) -> Error {
     if e == Error::Eof { Error::BadBlock } else { e }
 }
 
-/// Capacità di prealloc: mai più degli byte rimanenti (input corrotto).
+/// Preallocation capacity: never more than the remaining bytes (corrupt input).
 fn cap(n: u64, r: &Reader) -> usize {
     n.min(r.remaining() as u64) as usize
 }
@@ -422,9 +422,9 @@ fn take64<'a>(r: &mut Reader<'a>, n: u64) -> Result<&'a [u8], Error> {
 }
 
 #[cfg(test)]
-mod limiti {
+mod limits {
     #[test]
-    fn annidamento_eccessivo_rifiutato() {
+    fn excessive_nesting_rejected() {
         use crate::{encode, EncodeOptions, Value};
         let mut v = Value::Null;
         for _ in 0..600 { v = Value::List(vec![v]); }

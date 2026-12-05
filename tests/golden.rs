@@ -1,10 +1,10 @@
-//! Decoder: byte scritti a mano secondo SPEC.md → valori attesi.
+//! Decoder: hand-written bytes following SPEC.md → expected values.
 use dedup::{decode, decode_block, Date, Decimal, Error, Value};
 
 fn s(x: &str) -> Value { Value::Str(x.into()) }
 fn map(p: &[(&str, Value)]) -> Value { Value::Map(p.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()) }
 
-/// SPEC §9: due record con forma F0 e riferimento V0.
+/// SPEC §9: two records with shape F0 and reference V0.
 fn example() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
     m.extend_from_slice(&[0x01, 0x03, 0x1D]);
@@ -18,7 +18,7 @@ fn example() -> Vec<u8> {
     m
 }
 
-/// Token globali, Δlegenda nel blocco 2, indice e trailer.
+/// Global tokens, legend delta in block 2, index and trailer.
 fn blocks() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
     m.extend_from_slice(&[0x01, 0x16, 0x10]);

@@ -1,4 +1,4 @@
-"""Test di round-trip del binding Python."""
+"""Round-trip tests for the Python binding."""
 import datetime as dt
 import decimal
 import math
@@ -15,7 +15,7 @@ for level4 in (None, True, False):
     same = [
         None, True, False, 0, -1, 2**63 - 1, -(2**63), 1.5, -2.25, math.inf, "", "ciao è 🚀",
         b"\x00\xff", [], [1, "a", None, [2, [3]]], {}, {"a": 1, "b": [{"c": 2.5}, {"c": 3.5}]},
-        [{"id": i, "nome": f"utente{i}", "attivo": i % 2 == 0, "punti": i / 4} for i in range(300)],
+        [{"id": i, "name": f"user{i}", "active": i % 2 == 0, "points": i / 4} for i in range(300)],
         dt.datetime(2026, 12, 5, 10, 30, 0, 123456, tzinfo=UTC),
         dt.datetime(2026, 12, 5, 10, 30, tzinfo=dt.timezone(dt.timedelta(hours=1, minutes=30))),
         dt.date(2026, 12, 5), dt.time(10, 30, 1, 5),
@@ -24,21 +24,21 @@ for level4 in (None, True, False):
     for v in same:
         out = rt(v, level4)
         assert out == v and type(out) is type(v), (v, out)
-    assert list(rt({"z": 1, "a": 2}, level4)) == ["z", "a"]  # ordine delle chiavi conservato
+    assert list(rt({"z": 1, "a": 2}, level4)) == ["z", "a"]  # key order preserved
     assert math.isnan(rt(math.nan, level4))
     assert math.copysign(1, rt(-0.0, level4)) == -1
-    # bool resta bool, tuple diventa list.
+    # bool stays bool, tuple becomes list.
     assert rt(True, level4) is True
     assert rt((1, 2), level4) == [1, 2]
-    # Datetime aware in UTC esce con tzinfo=UTC; il fuso con offset esce con lo stesso offset.
+    # An aware datetime in UTC comes back with tzinfo=UTC; a timezone with an offset comes back with the same offset.
     out = rt(dt.datetime(2026, 1, 1, tzinfo=dt.timezone(dt.timedelta(hours=-5))), level4)
     assert out.utcoffset() == dt.timedelta(hours=-5)
-    # Datetime naive: trattato come UTC, esce aware UTC.
+    # Naive datetime: treated as UTC, comes back as aware UTC.
     assert rt(dt.datetime(2026, 1, 1, 12, 0), level4) == dt.datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
-    # Decimal con esponente positivo: stesso valore numerico.
+    # Decimal with a positive exponent: same numeric value.
     assert rt(decimal.Decimal("1E+3"), level4) == decimal.Decimal(1000)
 
-# Errori.
+# Errors.
 for bad, exc in [(2**63, OverflowError), (-(2**63) - 1, OverflowError), ({1: 2}, TypeError),
                  (object(), TypeError), ({1, 2}, TypeError), (decimal.Decimal("NaN"), ValueError)]:
     try:
@@ -46,10 +46,10 @@ for bad, exc in [(2**63, OverflowError), (-(2**63) - 1, OverflowError), ({1: 2},
     except exc:
         pass
     else:
-        raise AssertionError(f"nessun {exc.__name__} per {bad!r}")
+        raise AssertionError(f"no {exc.__name__} for {bad!r}")
 
-# Più radici.
-roots = [1, "due", {"tre": 3}]
+# Multiple roots.
+roots = [1, "two", {"three": 3}]
 assert dedup.decode_many(dedup.encode_many(roots)) == roots
 assert dedup.decode_many(dedup.encode(5)) == [5]
 try:
@@ -57,10 +57,10 @@ try:
 except ValueError:
     pass
 else:
-    raise AssertionError("decode con due radici deve dare ValueError")
+    raise AssertionError("decode with two roots must raise ValueError")
 
-# Ingresso corrotto: ValueError, mai crash. Accetta bytes, bytearray, memoryview.
-ok = dedup.encode({"a": [1, 2, 3], "b": "testo ripetuto testo ripetuto"})
+# Corrupt input: ValueError, never a crash. Accepts bytes, bytearray, memoryview.
+ok = dedup.encode({"a": [1, 2, 3], "b": "repeated text repeated text"})
 assert isinstance(ok, bytes)
 assert dedup.decode(bytearray(ok)) == dedup.decode(memoryview(ok))
 for i in range(len(ok)):
@@ -71,7 +71,7 @@ for i in range(len(ok)):
     except ValueError:
         pass
 
-# Livello 4 predefinito.
+# Level 4 is the default.
 big = [{"id": i, "s": "abc" * (i % 7)} for i in range(200)]
 assert dedup.encode(big) == dedup.encode(big, level4=True) != dedup.encode(big, level4=False)
 print("python: ok")

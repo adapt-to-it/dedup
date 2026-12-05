@@ -1,4 +1,4 @@
-//! Riferimento congelato dell'encoder v0 (solo test): l'encoder ottimizzato deve produrre gli stessi byte.
+//! Frozen reference of the v0 encoder (test only): the optimized encoder must produce the same bytes.
 use ahash::AHashMap;
 
 use crate::tokens_ref::{build_vocab, Part, Vocab};
@@ -11,19 +11,19 @@ use crate::wire::{put_tag, put_varint, put_zvarint, tag_len, varint_len};
 
 #[derive(Debug, Clone)]
 pub struct EncodeOptions {
-    /// Livello 1: forme.
+    /// Level 1: shapes.
     pub shapes: bool,
-    /// Livello 2: riferimenti a valori.
+    /// Level 2: value references.
     pub value_refs: bool,
-    /// Livello 3: stringhe tokenizzate.
+    /// Level 3: tokenized strings.
     pub tokens: bool,
-    /// Valori radice per blocco; 0 = un solo blocco.
+    /// Root values per block; 0 = a single block.
     pub block_roots: usize,
-    /// Indice blocchi + trailer.
+    /// Block index + trailer.
     pub index: bool,
-    /// CRC32C per blocco.
+    /// CRC32C per block.
     pub crc: bool,
-    /// Copia della legenda globale ogni N blocchi (dal secondo); 0 = mai.
+    /// Copy of the global legend every N blocks (from the second); 0 = never.
     pub legend_copy_every: usize,
 }
 
@@ -33,16 +33,16 @@ impl Default for EncodeOptions {
     }
 }
 
-/// Statistiche di un solo passaggio sulle radici. I conteggi sono `(occorrenze, ordine di prima comparsa)`.
+/// Single-pass statistics over the roots. Counts are `(occurrences, first-appearance order)`.
 struct Stats<'a> {
     keys: AHashMap<&'a str, (u32, usize)>,
     shapes: AHashMap<Vec<&'a str>, (u32, usize)>,
-    /// Byte codificati di ogni scalare candidato → (occorrenze, indice in `reps`).
+    /// Encoded bytes of each candidate scalar → (occurrences, index in `reps`).
     scalars: AHashMap<Vec<u8>, (u32, usize)>,
     reps: Vec<&'a Value>,
 }
 
-/// Stato necessario per scrivere i valori.
+/// State needed to write the values.
 struct Enc<'a> {
     key_ids: AHashMap<&'a str, u32>,
     shape_ids: AHashMap<Vec<&'a str>, u32>,
@@ -58,12 +58,12 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     }
     let Stats { keys, shapes, scalars, reps } = st;
 
-    // Chiavi: per frequenza decrescente, a parità di prima comparsa.
+    // Keys: by descending frequency, ties broken by first appearance.
     let mut key_list: Vec<(&str, u32, usize)> = keys.into_iter().map(|(k, (c, f))| (k, c, f)).collect();
     key_list.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.cmp(&b.2)));
     let key_ids: AHashMap<&str, u32> = key_list.iter().enumerate().map(|(i, k)| (k.0, i as u32)).collect();
 
-    // Forme: sequenze di chiavi con almeno due occorrenze.
+    // Shapes: key sequences with at least two occurrences.
     let mut shape_list: Vec<(Vec<&str>, u32, usize)> = shapes
         .into_iter()
         .filter(|(_, (c, _))| *c >= 2)
@@ -76,7 +76,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         .map(|s| s.0.iter().map(|k| key_ids[k]).collect())
         .collect();
 
-    // Riferimenti a valori: solo se il costo stimato (ref di 1 byte) conviene.
+    // Value references: only if the estimated cost (1-byte ref) pays off.
     let mut refs: Vec<(u32, usize, Vec<u8>)> = Vec::new();
     if opts.value_refs {
         for (bytes, &(count, rep)) in &scalars {
@@ -90,7 +90,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     let ref_vals: Vec<Vec<u8>> = refs.into_iter().map(|r| r.2).collect();
     let ref_ids: AHashMap<Vec<u8>, u32> = ref_vals.iter().enumerate().map(|(i, b)| (b.clone(), i as u32)).collect();
 
-    // Token: sulle stringhe che non sono diventate riferimenti.
+    // Tokens: on the strings that did not become references.
     let vocab = if opts.tokens {
         let mut strs: Vec<(&str, u32)> = Vec::new();
         for (bytes, &(count, rep)) in &scalars {
@@ -136,7 +136,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     put_varint(&mut out, global.len() as u64);
     out.extend_from_slice(&global);
 
-    // Blocchi: `block_roots` radici ciascuno, o tutte in uno.
+    // Blocks: `block_roots` roots each, or all in one.
     let chunk = if opts.block_roots == 0 { roots.len().max(1) } else { opts.block_roots };
     let mut index: Vec<(usize, usize)> = Vec::new();
     for (i, group) in roots.chunks(chunk).enumerate() {
@@ -162,7 +162,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         out.extend_from_slice(&block);
     }
 
-    // Indice (§8) e trailer con l'offset dell'indice.
+    // Index (§8) and trailer with the index offset.
     if opts.index {
         let index_at = out.len();
         put_varint(&mut out, index.len() as u64);
@@ -175,7 +175,7 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     out
 }
 
-/// Primo passaggio: conta chiavi, forme e scalari candidati a riferimento.
+/// First pass: counts keys, shapes and scalars that are reference candidates.
 fn scan<'a>(v: &'a Value, st: &mut Stats<'a>, with_shapes: bool) {
     match v {
         Value::Null | Value::Bool(_) => {}
@@ -210,7 +210,7 @@ fn scan<'a>(v: &'a Value, st: &mut Stats<'a>, with_shapes: bool) {
     }
 }
 
-/// Legenda (§5) in byte; vuota se non contiene nulla, e in quel caso la lunghezza è 0.
+/// Legend (§5) as bytes; empty if it contains nothing, e in that case the length is 0.
 fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &[String]) -> Vec<u8> {
     if keys.is_empty() && shapes.is_empty() && values.is_empty() && tokens.is_empty() {
         return Vec::new();
@@ -240,7 +240,7 @@ fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &
     out
 }
 
-/// Un valore (§6), usando forme, riferimenti e token se abilitati.
+/// A value (§6), using shapes, references and tokens if enabled.
 fn put_value(out: &mut Vec<u8>, v: &Value, e: &Enc<'_>) {
     match v {
         Value::List(items) => {
@@ -279,7 +279,7 @@ fn put_value(out: &mut Vec<u8>, v: &Value, e: &Enc<'_>) {
     }
 }
 
-/// Stringa come TSTR se la forma tokenizzata è più corta, altrimenti STR.
+/// String as TSTR if the tokenized form is shorter, otherwise STR.
 fn put_str(out: &mut Vec<u8>, s: &str, vocab: &Vocab) {
     let parts = vocab.tokenize(s);
     let tstr_len = tag_len(parts.len() as u64)
@@ -314,7 +314,7 @@ fn scalar_bytes(v: &Value) -> Vec<u8> {
     out
 }
 
-/// Valori senza riferimenti alla legenda (§6), anche per la sezione valori (§5.3).
+/// Values without legend references (§6), also for the values section (§5.3).
 fn put_scalar(out: &mut Vec<u8>, v: &Value) {
     match v {
         Value::Null => put_tag(out, T_CONST, 0),
@@ -323,7 +323,7 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
         Value::Int(n) if *n >= 0 => put_tag(out, T_UINT, *n as u64),
         Value::Int(n) => put_tag(out, T_NINT, (!*n) as u64),
         Value::Float(f) => {
-            // decimale (§6.6) se più corto; poi f32 quando il valore non cambia, altrimenti f64.
+            // decimal (§6.6) if shorter; then f32 when the value does not change, otherwise f64.
             let narrow = *f as f32;
             let bin_len = if f64::from(narrow) == *f { 5 } else { 9 };
             let dec = crate::wire::dec_float(*f).filter(|&(m, _)| {
@@ -375,7 +375,7 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
                 put_varint(out, u64::from(d.scale));
             }
             Err(_) => {
-                // Complemento a due big-endian, minimo numero di byte (1..=16).
+                // Big-endian two's complement, minimum number of bytes (1..=16).
                 let b = d.mantissa.to_be_bytes();
                 let mut i = 0;
                 while i < 15 && ((b[i] == 0x00 && b[i + 1] & 0x80 == 0) || (b[i] == 0xFF && b[i + 1] & 0x80 != 0)) {
