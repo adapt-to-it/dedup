@@ -77,6 +77,8 @@ Pro, Rust release build. Baselines: compact JSON with `serde_json`, JSON+gzip (l
 JSON+zstd (level 3), MessagePack (`rmp-serde`). Times are the median of 5 runs and include
 parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_corpus.md).
 
+![Size relative to compact JSON per document for deDUP L4, JSON+zstd, JSON+gzip and MessagePack](docs/charts/size.svg)
+
 **Size relative to compact JSON** (lower is better; best per row in bold):
 
 | document | JSON size | MessagePack | JSON+gzip | JSON+zstd | deDUP L4 |
@@ -96,6 +98,8 @@ parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_
 | semanticscholar-corpus | 8.6 MB | 93.4% | 40.9% | 39.6% | **32.4%** |
 | numbers | 150 KB | 60.0% | 45.6% | 45.1% | **35.7%** |
 | **whole corpus** | **18.9 MB** | **85.9%** | **32.2%** | **28.7%** | **24.2%** |
+
+![Encode and decode time per document on a logarithmic scale for deDUP L4, JSON+zstd, JSON+gzip and MessagePack](docs/charts/time.svg)
 
 **Speed, whole corpus** (sum over the 14 documents):
 
@@ -172,6 +176,7 @@ mkdir -p corpus && for f in amazon_cellphones.ndjson apache_builds.json canada.j
   random.json semanticscholar-corpus.json twitter.json update-center.json; do
   cp corpus-src/jsonexamples/$f corpus/; done
 cargo run --release --example bench -- --corpus corpus
+python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),
