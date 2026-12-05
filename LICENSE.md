@@ -1,10 +1,3 @@
-Required Notice: Copyright 2026 adapt-to-it (https://github.com/adapt-to-it)
-
-Per l'uso commerciale serve una licenza separata: vedi COMMERCIAL.md.
-Commercial use requires a separate license: see COMMERCIAL.md.
-
----
-
 # PolyForm Noncommercial License 1.0.0
 
 <https://polyformproject.org/licenses/noncommercial/1.0.0>

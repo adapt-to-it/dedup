@@ -8,3 +8,4 @@ bindings/wasm/pkg/
 dist/
 bindings/*/LICENSE.md
 bindings/*/COMMERCIAL.md
+bindings/*/NOTICE

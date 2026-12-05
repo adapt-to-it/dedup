@@ -11,7 +11,7 @@
     }
   },
   "types": "index.d.ts",
-  "files": ["index.d.ts", "pkg/node", "pkg/web", "README.md", "LICENSE.md", "COMMERCIAL.md"],
+  "files": ["index.d.ts", "pkg/node", "pkg/web", "README.md", "LICENSE.md", "NOTICE", "COMMERCIAL.md"],
   "scripts": {
     "build": "node build.mjs",
     "test": "node build.mjs && node test.mjs"

@@ -9,7 +9,7 @@ description = "deDUP: formato binario compatto per il trasferimento di dati stru
 readme = "README.md"
 requires-python = ">=3.9"
 license = "PolyForm-Noncommercial-1.0.0"
-license-files = ["LICENSE.md", "COMMERCIAL.md"]
+license-files = ["LICENSE.md", "NOTICE", "COMMERCIAL.md"]
 classifiers = [
     "Programming Language :: Rust",
     "Programming Language :: Python :: Implementation :: CPython",
