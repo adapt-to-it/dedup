@@ -14,3 +14,6 @@ serde_json = { version = "1", features = ["preserve_order"] }
 rmp-serde = "1"
 flate2 = "1"
 zstd = "0.13"
+
+[workspace]
+members = ["bindings/python", "bindings/node", "bindings/wasm"]

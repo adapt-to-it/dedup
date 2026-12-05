@@ -1,0 +1,312 @@
+//! Binding Python del formato deDUP (SPEC.md §2, §6): encode e decode di valori Python.
+use pyo3::conversion::IntoPyObjectExt;
+use pyo3::exceptions::{PyOverflowError, PyTypeError, PyValueError};
+use pyo3::prelude::*;
+use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
+
+use ::dedup::{Date, Decimal, EncodeOptions, Value};
+
+/// Giorni dall'ordinale proleptico di `date` (0001-01-01) al 1970-01-01.
+const ORD_EPOCH: i64 = 719_163;
+const MICROS_DAY: i64 = 86_400_000_000;
+
+/// Classi Python usate nelle conversioni, importate una volta per chiamata.
+struct Ctx<'py> {
+    datetime: Bound<'py, PyAny>,
+    date: Bound<'py, PyAny>,
+    time: Bound<'py, PyAny>,
+    timedelta: Bound<'py, PyAny>,
+    timezone: Bound<'py, PyAny>,
+    decimal: Bound<'py, PyAny>,
+    epoch: Bound<'py, PyAny>,
+}
+
+impl<'py> Ctx<'py> {
+    fn new(py: Python<'py>) -> PyResult<Self> {
+        let dt = PyModule::import(py, "datetime")?;
+        let timezone = dt.getattr("timezone")?;
+        let datetime = dt.getattr("datetime")?;
+        let utc = timezone.getattr("utc")?;
+        let epoch = datetime.call1((1970, 1, 1, 0, 0, 0, 0, utc))?;
+        Ok(Self {
+            date: dt.getattr("date")?,
+            time: dt.getattr("time")?,
+            timedelta: dt.getattr("timedelta")?,
+            decimal: PyModule::import(py, "decimal")?.getattr("Decimal")?,
+            epoch,
+            datetime,
+            timezone,
+        })
+    }
+}
+
+fn opts(level4: bool) -> EncodeOptions {
+    EncodeOptions {
+        entropy: level4,
+        ..Default::default()
+    }
+}
+
+/// Python -> Value. Liste e tuple diventano list, dict con chiavi str in ordine.
+fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>) -> PyResult<Value> {
+    // bool prima di int (bool è sottoclasse di int), datetime prima di date.
+    if obj.is_none() {
+        Ok(Value::Null)
+    } else if obj.is_instance_of::<PyBool>() {
+        Ok(Value::Bool(obj.extract()?))
+    } else if obj.is_instance_of::<PyInt>() {
+        // Fuori da i64 l'estrazione dà OverflowError.
+        Ok(Value::Int(obj.extract()?))
+    } else if obj.is_instance_of::<PyFloat>() {
+        Ok(Value::Float(obj.extract()?))
+    } else if obj.is_instance_of::<PyString>() {
+        Ok(Value::Str(obj.extract()?))
+    } else if let Ok(b) = obj.cast::<PyBytes>() {
+        Ok(Value::Bytes(b.as_bytes().to_vec()))
+    } else if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
+        let items = obj
+            .try_iter()?
+            .map(|x| to_value(&x?, cx))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(Value::List(items))
+    } else if let Ok(d) = obj.cast::<PyDict>() {
+        let mut entries = Vec::with_capacity(d.len());
+        for (k, v) in d.iter() {
+            if !k.is_instance_of::<PyString>() {
+                return Err(PyTypeError::new_err("le chiavi del dict devono essere str"));
+            }
+            entries.push((k.extract::<String>()?, to_value(&v, cx)?));
+        }
+        Ok(Value::Map(entries))
+    } else if obj.is_instance(&cx.datetime)? {
+        datetime_value(obj)
+    } else if obj.is_instance(&cx.date)? {
+        let ord: i64 = obj.call_method0("toordinal")?.extract()?;
+        Ok(Value::Date(Date::Day((ord - ORD_EPOCH) as i32)))
+    } else if obj.is_instance(&cx.time)? {
+        time_value(obj)
+    } else if obj.is_instance(&cx.decimal)? {
+        decimal_value(obj)
+    } else {
+        Err(PyTypeError::new_err("tipo non supportato"))
+    }
+}
+
+/// datetime naive (trattato come UTC) o aware: offset 0 -> Timestamp, altro -> TimestampTz.
+fn datetime_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    let field = |name: &str| -> PyResult<i64> { obj.getattr(name)?.extract() };
+    let ord: i64 = obj.call_method0("toordinal")?.extract()?;
+    let wall = (ord - ORD_EPOCH) * MICROS_DAY
+        + (field("hour")? * 3600 + field("minute")? * 60 + field("second")?) * 1_000_000
+        + field("microsecond")?;
+    let offset = obj.call_method0("utcoffset")?;
+    if offset.is_none() {
+        return Ok(Value::Date(Date::Timestamp(wall)));
+    }
+    let secs: f64 = offset.call_method0("total_seconds")?.extract()?;
+    if secs % 60.0 != 0.0 {
+        return Err(PyValueError::new_err("fuso con secondi non supportato"));
+    }
+    let offset_min = (secs / 60.0) as i32;
+    let micros = wall - i64::from(offset_min) * 60_000_000;
+    Ok(Value::Date(if offset_min == 0 {
+        Date::Timestamp(micros)
+    } else {
+        Date::TimestampTz {
+            micros,
+            offset_min,
+        }
+    }))
+}
+
+/// time -> micros dalla mezzanotte. Un orario con fuso non ha una codifica: errore.
+fn time_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if !obj.getattr("tzinfo")?.is_none() {
+        return Err(PyValueError::new_err("orario con fuso non supportato"));
+    }
+    let field = |name: &str| -> PyResult<u64> { obj.getattr(name)?.extract() };
+    let micros = ((field("hour")? * 60 + field("minute")?) * 60 + field("second")?) * 1_000_000
+        + field("microsecond")?;
+    Ok(Value::Date(Date::Time(micros)))
+}
+
+/// Decimal finito -> mantissa × 10^(−scale). Esponente positivo: moltiplica la mantissa.
+fn decimal_value(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
+    if !obj.call_method0("is_finite")?.extract::<bool>()? {
+        return Err(PyValueError::new_err("Decimal non finito"));
+    }
+    let overflow = || PyOverflowError::new_err("Decimal fuori dal range i128");
+    let tup = obj.call_method0("as_tuple")?;
+    let sign: u8 = tup.get_item(0)?.extract()?;
+    let digits: Vec<u8> = tup.get_item(1)?.extract()?;
+    let exp: i64 = tup.get_item(2)?.extract()?;
+    let mut m: i128 = 0;
+    for d in digits {
+        m = m
+            .checked_mul(10)
+            .and_then(|m| m.checked_add(i128::from(d)))
+            .ok_or_else(overflow)?;
+    }
+    if sign != 0 {
+        m = -m;
+    }
+    let (mantissa, scale) = if exp <= 0 {
+        let scale = exp
+            .checked_neg()
+            .and_then(|e| u32::try_from(e).ok())
+            .ok_or_else(overflow)?;
+        (m, scale)
+    } else {
+        let p = u32::try_from(exp)
+            .ok()
+            .and_then(|e| 10i128.checked_pow(e))
+            .and_then(|p| m.checked_mul(p))
+            .ok_or_else(overflow)?;
+        (p, 0)
+    };
+    Ok(Value::Decimal(Decimal { mantissa, scale }))
+}
+
+/// Value -> Python. Gli errori di costruzione sono propagati al chiamante.
+fn to_py<'py>(py: Python<'py>, v: &Value, cx: &Ctx<'py>) -> PyResult<Bound<'py, PyAny>> {
+    match v {
+        Value::Null => Ok(py.None().into_bound(py)),
+        Value::Bool(b) => b.into_bound_py_any(py),
+        Value::Int(i) => i.into_bound_py_any(py),
+        Value::Float(f) => f.into_bound_py_any(py),
+        Value::Str(s) => s.as_str().into_bound_py_any(py),
+        Value::Bytes(b) => Ok(PyBytes::new(py, b).into_any()),
+        Value::List(items) => {
+            let items = items
+                .iter()
+                .map(|x| to_py(py, x, cx))
+                .collect::<PyResult<Vec<_>>>()?;
+            Ok(PyList::new(py, items)?.into_any())
+        }
+        Value::Map(entries) => {
+            let dict = PyDict::new(py);
+            for (k, x) in entries {
+                dict.set_item(k.as_str(), to_py(py, x, cx)?)?;
+            }
+            Ok(dict.into_any())
+        }
+        Value::Date(d) => date_py(d, cx),
+        Value::Decimal(d) => cx
+            .decimal
+            .call1((format!("{}E-{}", d.mantissa, d.scale),)),
+    }
+}
+
+/// Date -> datetime/date/time/Decimal Python.
+fn date_py<'py>(d: &Date, cx: &Ctx<'py>) -> PyResult<Bound<'py, PyAny>> {
+    match *d {
+        Date::Timestamp(micros) => cx
+            .epoch
+            .add(cx.timedelta.call1((0, 0, micros))?),
+        Date::TimestampTz {
+            micros,
+            offset_min,
+        } => {
+            let offset = cx.timedelta.call1((0, i64::from(offset_min) * 60))?;
+            let tz = cx.timezone.call1((offset,))?;
+            cx.epoch
+                .add(cx.timedelta.call1((0, 0, micros))?)?
+                .call_method1("astimezone", (tz,))
+        }
+        Date::Day(days) => cx
+            .date
+            .call_method1("fromordinal", (i64::from(days) + ORD_EPOCH,)),
+        Date::Time(micros) => {
+            if micros >= MICROS_DAY as u64 {
+                return Err(PyValueError::new_err("orario fuori dalla giornata"));
+            }
+            cx.time.call1((
+                micros / 3_600_000_000,
+                micros / 60_000_000 % 60,
+                micros / 1_000_000 % 60,
+                micros % 1_000_000,
+            ))
+        }
+    }
+}
+
+/// Legge i byte da bytes, bytearray o memoryview e li decodifica in radici.
+fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
+    let builtins = PyModule::import(py, "builtins")?;
+    let mut accepted = false;
+    for name in ["bytes", "bytearray", "memoryview"] {
+        if data.is_instance(&builtins.getattr(name)?)? {
+            accepted = true;
+            break;
+        }
+    }
+    if !accepted {
+        return Err(PyTypeError::new_err("atteso bytes, bytearray o memoryview"));
+    }
+    // bytes(x) copia da qualunque buffer; su bytes restituisce lo stesso oggetto.
+    let raw = builtins.getattr("bytes")?.call1((data,))?;
+    let raw = raw.cast::<PyBytes>()?;
+    ::dedup::decode(raw.as_bytes()).map_err(|e| PyValueError::new_err(format!("{:?}", e)))
+}
+
+#[pyfunction]
+#[pyo3(signature = (obj, level4=true))]
+fn encode<'py>(
+    py: Python<'py>,
+    obj: &Bound<'py, PyAny>,
+    level4: bool,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let cx = Ctx::new(py)?;
+    let roots = vec![to_value(obj, &cx)?];
+    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4))))
+}
+
+#[pyfunction]
+#[pyo3(signature = (objs, level4=true))]
+fn encode_many<'py>(
+    py: Python<'py>,
+    objs: &Bound<'py, PyAny>,
+    level4: bool,
+) -> PyResult<Bound<'py, PyBytes>> {
+    let cx = Ctx::new(py)?;
+    let roots = objs
+        .try_iter()?
+        .map(|x| to_value(&x?, &cx))
+        .collect::<PyResult<Vec<_>>>()?;
+    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4))))
+}
+
+#[pyfunction]
+fn decode<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
+    let roots = read_roots(py, data)?;
+    if roots.len() != 1 {
+        return Err(PyValueError::new_err(format!(
+            "attesa 1 radice, trovate {}",
+            roots.len()
+        )));
+    }
+    let cx = Ctx::new(py)?;
+    to_py(py, &roots[0], &cx).map_err(|e| PyValueError::new_err(e.to_string()))
+}
+
+#[pyfunction]
+fn decode_many<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
+    let roots = read_roots(py, data)?;
+    let cx = Ctx::new(py)?;
+    let items = roots
+        .iter()
+        .map(|v| to_py(py, v, &cx))
+        .collect::<PyResult<Vec<_>>>()
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    PyList::new(py, items)
+}
+
+#[pymodule]
+#[pyo3(name = "dedup")]
+fn dedup_module(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(encode, m)?)?;
+    m.add_function(wrap_pyfunction!(encode_many, m)?)?;
+    m.add_function(wrap_pyfunction!(decode, m)?)?;
+    m.add_function(wrap_pyfunction!(decode_many, m)?)?;
+    Ok(())
+}

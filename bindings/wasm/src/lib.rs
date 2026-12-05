@@ -1,0 +1,247 @@
+//! Binding WebAssembly: stessa API e stessa mappatura del binding napi (vedi bindings/js_cases.mjs).
+use dedup::{EncodeOptions, Value};
+use js_sys::{Array, BigInt, Map, Object, Reflect, Uint8Array};
+use wasm_bindgen::prelude::*;
+
+/// Interi sicuri in JS: fuori da questo intervallo un intero esce come BigInt.
+const MAX_SAFE: f64 = 9007199254740991.0;
+const MAX_SAFE_I: i64 = 9007199254740991;
+
+fn err(msg: &str) -> JsValue {
+    js_sys::Error::new(msg).into()
+}
+
+/// Opzioni `{ level4?: boolean }`; assenti o `undefined` significano livello 4 (predefinito).
+fn entropy_opt(opts: &JsValue) -> Result<bool, JsValue> {
+    if opts.is_undefined() || opts.is_null() {
+        return Ok(true);
+    }
+    if !opts.is_object() {
+        return Err(err("opts deve essere un oggetto"));
+    }
+    let v = Reflect::get(opts, &JsValue::from_str("level4"))?;
+    if v.is_undefined() {
+        return Ok(true);
+    }
+    v.as_bool().ok_or_else(|| err("level4 deve essere un booleano"))
+}
+
+/// Testo decimale di un BigInt JavaScript.
+fn bigint_text(v: &JsValue) -> Result<String, JsValue> {
+    let big = v.dyn_ref::<BigInt>().ok_or_else(|| err("BigInt atteso"))?;
+    let text = big.to_string(10).map_err(|_| err("BigInt non convertibile"))?;
+    Ok(String::from(text))
+}
+
+fn to_value(v: &JsValue) -> Result<Value, JsValue> {
+    if v.is_undefined() || v.is_null() {
+        return Ok(Value::Null);
+    }
+    if let Some(b) = v.as_bool() {
+        return Ok(Value::Bool(b));
+    }
+    if let Some(n) = v.as_f64() {
+        // Interi sicuri e non -0 diventano Int; il resto (frazioni, NaN, infiniti, -0) Float.
+        let int = n.fract() == 0.0 && n.abs() <= MAX_SAFE && !(n == 0.0 && n.is_sign_negative());
+        return Ok(if int { Value::Int(n as i64) } else { Value::Float(n) });
+    }
+    if let Some(s) = v.as_string() {
+        return Ok(Value::Str(s));
+    }
+    if v.is_bigint() {
+        let i = bigint_text(v)?
+            .parse::<i64>()
+            .map_err(|_| err("BigInt fuori dall'intervallo i64"))?;
+        return Ok(Value::Int(i));
+    }
+    if v.is_function() || v.is_symbol() {
+        return Err(err("tipo non supportato: funzioni e simboli"));
+    }
+    if Array::is_array(v) {
+        let arr = v.unchecked_ref::<Array>();
+        let mut out = Vec::new();
+        for i in 0..arr.length() {
+            out.push(to_value(&arr.get(i))?);
+        }
+        return Ok(Value::List(out));
+    }
+    if let Some(u) = v.dyn_ref::<Uint8Array>() {
+        return Ok(Value::Bytes(u.to_vec()));
+    }
+    if let Some(d) = v.dyn_ref::<js_sys::Date>() {
+        let ms = d.get_time();
+        if ms.is_nan() {
+            return Err(err("Date non valida"));
+        }
+        return Ok(Value::Date(dedup::Date::Timestamp((ms as i64) * 1000)));
+    }
+    if let Some(m) = v.dyn_ref::<Map>() {
+        let mut pairs: Vec<(JsValue, JsValue)> = Vec::new();
+        m.for_each(&mut |val: JsValue, key: JsValue| pairs.push((key, val)));
+        let mut out = Vec::new();
+        for (k, val) in pairs {
+            let key = k.as_string().ok_or_else(|| err("chiave di Map non stringa"))?;
+            out.push((key, to_value(&val)?));
+        }
+        return Ok(Value::Map(out));
+    }
+    if v.is_object() {
+        let obj: Object = v.clone().into();
+        let entries = Object::entries(&obj);
+        let mut fields: Vec<(String, JsValue)> = Vec::new();
+        for i in 0..entries.length() {
+            let pair: Array = entries.get(i).into();
+            let key = pair
+                .get(0)
+                .as_string()
+                .ok_or_else(|| err("chiave di oggetto non stringa"))?;
+            fields.push((key, pair.get(1)));
+        }
+        // Decimale: esattamente le chiavi mantissa (bigint) e scale (number).
+        if fields.len() == 2 {
+            let m = fields.iter().find(|(k, _)| k == "mantissa");
+            let s = fields.iter().find(|(k, _)| k == "scale");
+            if let (Some((_, mv)), Some((_, sv))) = (m, s) {
+                if mv.is_bigint() {
+                    if let Some(scale) = sv.as_f64() {
+                        if scale.fract() != 0.0 || scale < 0.0 || scale > u32::MAX as f64 {
+                            return Err(err("scale del decimale non valida"));
+                        }
+                        let mantissa = bigint_text(mv)?
+                            .parse::<i128>()
+                            .map_err(|_| err("mantissa del decimale fuori dall'intervallo i128"))?;
+                        return Ok(Value::Decimal(dedup::Decimal {
+                            mantissa,
+                            scale: scale as u32,
+                        }));
+                    }
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for (k, val) in &fields {
+            out.push((k.clone(), to_value(val)?));
+        }
+        return Ok(Value::Map(out));
+    }
+    Err(err("tipo non supportato"))
+}
+
+fn big(text: &str) -> Result<JsValue, JsValue> {
+    js_sys::BigInt::new(&JsValue::from_str(text))
+        .map(JsValue::from)
+        .map_err(JsValue::from)
+}
+
+fn js_date(ms: f64) -> JsValue {
+    js_sys::Date::new(&JsValue::from_f64(ms)).into()
+}
+
+/// Proprietà propria enumerabile: defineProperty, così "__proto__" resta una chiave normale.
+fn put(obj: &Object, key: &str, val: &JsValue) -> Result<(), JsValue> {
+    let desc = Object::new();
+    Reflect::set(&desc, &JsValue::from_str("value"), val)?;
+    Reflect::set(&desc, &JsValue::from_str("writable"), &JsValue::TRUE)?;
+    Reflect::set(&desc, &JsValue::from_str("enumerable"), &JsValue::TRUE)?;
+    Reflect::set(&desc, &JsValue::from_str("configurable"), &JsValue::TRUE)?;
+    Object::define_property(obj, &JsValue::from_str(key), &desc);
+    Ok(())
+}
+
+fn to_js(v: &Value) -> Result<JsValue, JsValue> {
+    Ok(match v {
+        Value::Null => JsValue::NULL,
+        Value::Bool(b) => JsValue::from_bool(*b),
+        Value::Int(i) => {
+            if (-MAX_SAFE_I..=MAX_SAFE_I).contains(i) {
+                JsValue::from_f64(*i as f64)
+            } else {
+                big(&i.to_string())?
+            }
+        }
+        Value::Float(f) => JsValue::from_f64(*f),
+        Value::Str(s) => JsValue::from_str(s),
+        Value::Bytes(b) => JsValue::from(Uint8Array::from(b.as_slice())),
+        Value::List(xs) => {
+            let arr = Array::new();
+            for x in xs {
+                arr.push(&to_js(x)?);
+            }
+            JsValue::from(arr)
+        }
+        Value::Map(pairs) => {
+            let obj = Object::new();
+            for (k, x) in pairs {
+                put(&obj, k, &to_js(x)?)?;
+            }
+            JsValue::from(obj)
+        }
+        Value::Date(d) => match d {
+            dedup::Date::Timestamp(us) => js_date(*us as f64 / 1000.0),
+            dedup::Date::TimestampTz { micros, .. } => js_date(*micros as f64 / 1000.0),
+            dedup::Date::Day(days) => js_date(*days as f64 * 86_400_000.0),
+            dedup::Date::Time(us) => js_date(*us as f64 / 1000.0),
+        },
+        Value::Decimal(d) => {
+            let obj = Object::new();
+            put(&obj, "mantissa", &big(&d.mantissa.to_string())?)?;
+            put(&obj, "scale", &JsValue::from_f64(d.scale as f64))?;
+            JsValue::from(obj)
+        }
+    })
+}
+
+fn decode_roots(bytes: &JsValue) -> Result<Vec<Value>, JsValue> {
+    let arr = bytes
+        .dyn_ref::<Uint8Array>()
+        .ok_or_else(|| err("decode: atteso un Uint8Array"))?;
+    dedup::decode(&arr.to_vec()).map_err(|e| err(&format!("{:?}", e)))
+}
+
+fn encode_roots(roots: &[Value], opts: &JsValue) -> Result<Uint8Array, JsValue> {
+    let entropy = entropy_opt(opts)?;
+    let bytes = dedup::encode(roots, &EncodeOptions { entropy, ..Default::default() });
+    Ok(Uint8Array::from(bytes.as_slice()))
+}
+
+/// Codifica un valore come messaggio con una sola radice.
+#[wasm_bindgen(js_name = encode)]
+pub fn encode(value: JsValue, opts: JsValue) -> Result<Uint8Array, JsValue> {
+    let v = to_value(&value)?;
+    encode_roots(std::slice::from_ref(&v), &opts)
+}
+
+/// Codifica un array di valori come radici di un unico messaggio.
+#[wasm_bindgen(js_name = encodeMany)]
+pub fn encode_many(array: JsValue, opts: JsValue) -> Result<Uint8Array, JsValue> {
+    if !Array::is_array(&array) {
+        return Err(err("encodeMany: atteso un array"));
+    }
+    let arr = array.unchecked_ref::<Array>();
+    let mut roots = Vec::new();
+    for i in 0..arr.length() {
+        roots.push(to_value(&arr.get(i))?);
+    }
+    encode_roots(&roots, &opts)
+}
+
+/// Decodifica un messaggio con una sola radice.
+#[wasm_bindgen(js_name = decode)]
+pub fn decode(bytes: JsValue) -> Result<JsValue, JsValue> {
+    let roots = decode_roots(&bytes)?;
+    if roots.len() != 1 {
+        return Err(err("decode: il messaggio deve avere una sola radice"));
+    }
+    to_js(&roots[0])
+}
+
+/// Decodifica un messaggio in un array con tutte le radici.
+#[wasm_bindgen(js_name = decodeMany)]
+pub fn decode_many(bytes: JsValue) -> Result<JsValue, JsValue> {
+    let roots = decode_roots(&bytes)?;
+    let arr = Array::new();
+    for r in &roots {
+        arr.push(&to_js(r)?);
+    }
+    Ok(JsValue::from(arr))
+}

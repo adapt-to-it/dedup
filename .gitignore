@@ -1,3 +1,6 @@
 /target
 .codegraph
 corpus/
+.venv/
+bindings/node/dedup.node
+bindings/wasm/pkg/
