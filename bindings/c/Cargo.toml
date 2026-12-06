@@ -11,4 +11,4 @@ name = "dedup_c"
 crate-type = ["cdylib", "staticlib"]
 
 [dependencies]
-dedup = { path = "../.." }
+dedup = { package = "dedup-format", path = "../.." }

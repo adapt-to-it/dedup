@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-dedup = { path = "../.." }
+dedup = { package = "dedup-format", path = "../.." }
 napi = { version = "2", default-features = false, features = ["napi8"] }
 napi-derive = "2"
 
