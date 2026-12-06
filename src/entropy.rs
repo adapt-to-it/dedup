@@ -5,7 +5,10 @@ use crate::value::{Error, PARAM_EXT};
 use crate::wire::{put_tag, put_varint, put_zvarint, Reader};
 
 mod build;
+mod recent;
 pub(crate) use build::unpack_values;
+use recent::{Gate, Recent, MIN_LEN};
+use std::ops::Range;
 
 /// Maximum nesting depth of values.
 const MAX_DEPTH: usize = 512;
@@ -13,6 +16,13 @@ const MAX_DEPTH: usize = 512;
 /// Marker for the delta of an int (tag `D0`) and of a UTC date (tag `D1`), only in packed data.
 const MARK_INT: u8 = 0xD0;
 const MARK_DATE: u8 = 0xD1;
+
+/// Strings in packed streams (§7.1): marker of a delimited string, marker of a derived string,
+/// escape before a value that follows a string, terminator of the string bytes.
+const MARK_STR: u8 = 0xD2;
+const MARK_DERIVED: u8 = 0xFD;
+const ESCAPE: u8 = 0xFE;
+const STR_END: u8 = 0xFF;
 
 /// Source of the bytes walked by the grammar. When packing, `get` reads from `data` and
 /// `put` writes to the given stream; when unpacking, `get` reads from the given stream and
@@ -24,6 +34,19 @@ trait Sink {
     fn put(&mut self, stream: usize, b: u8);
     /// `n` bytes from stream `stream` to the output (or to the stream), in bulk.
     fn copy(&mut self, stream: usize, n: usize) -> Result<(), Error>;
+    /// The next byte that `get` would return, without consuming it.
+    fn peek(&mut self, stream: usize) -> Result<u8, Error>;
+    /// Consumes `n` bytes as `get` would and returns their range in the source.
+    fn take(&mut self, stream: usize, n: usize) -> Result<Range<usize>, Error>;
+    /// Unpacking: consumes the bytes of `stream` up to and including the next `STR_END` and
+    /// returns the range of those before it.
+    fn until_end(&mut self, stream: usize) -> Result<Range<usize>, Error>;
+    /// Source bytes of a range returned by `take` or `until_end`.
+    fn bytes(&self, r: Range<usize>) -> &[u8];
+    /// The whole buffer the ranges of `take` and `until_end` point into.
+    fn base(&self) -> &[u8];
+    /// Writes the source bytes of `r` as `put` would, in bulk.
+    fn copy_range(&mut self, stream: usize, r: Range<usize>);
 }
 
 struct PackSink<'a> {
@@ -73,6 +96,34 @@ impl Sink for PackSink<'_> {
         self.pos += n;
         Ok(())
     }
+
+    fn peek(&mut self, _stream: usize) -> Result<u8, Error> {
+        Ok(*self.data.get(self.pos).expect("entropy::pack: truncated data"))
+    }
+
+    fn take(&mut self, _stream: usize, n: usize) -> Result<Range<usize>, Error> {
+        let r = self.pos..self.pos + n;
+        assert!(r.end <= self.data.len(), "entropy::pack: truncated data");
+        self.pos = r.end;
+        Ok(r)
+    }
+
+    fn until_end(&mut self, _stream: usize) -> Result<Range<usize>, Error> {
+        unreachable!("entropy::pack: the data carries string lengths")
+    }
+
+    fn bytes(&self, r: Range<usize>) -> &[u8] {
+        &self.data[r]
+    }
+
+    fn base(&self) -> &[u8] {
+        self.data
+    }
+
+    fn copy_range(&mut self, stream: usize, r: Range<usize>) {
+        let data = self.data;
+        self.target(stream, r.len()).extend_from_slice(&data[r]);
+    }
 }
 
 struct UnpackSink {
@@ -83,6 +134,14 @@ struct UnpackSink {
     /// logical → physical stream; empty = identity
     map: Vec<usize>,
     out: Vec<u8>,
+}
+
+impl UnpackSink {
+    /// Part still to be read of logical stream `stream`.
+    fn unread(&mut self, stream: usize) -> Result<&mut Range<usize>, Error> {
+        let stream = if self.map.is_empty() { stream } else { *self.map.get(stream).ok_or(Error::BadBlock)? };
+        self.streams.get_mut(stream).ok_or(Error::BadBlock)
+    }
 }
 
 impl Sink for UnpackSink {
@@ -109,6 +168,43 @@ impl Sink for UnpackSink {
         s.start += n;
         Ok(())
     }
+
+    fn peek(&mut self, stream: usize) -> Result<u8, Error> {
+        let s = self.unread(stream)?;
+        let (i, end) = (s.start, s.end);
+        if i < end { Ok(self.hist[i]) } else { Err(Error::Eof) }
+    }
+
+    fn take(&mut self, stream: usize, n: usize) -> Result<Range<usize>, Error> {
+        let s = self.unread(stream)?;
+        if s.len() < n {
+            return Err(Error::Eof);
+        }
+        let r = s.start..s.start + n;
+        s.start = r.end;
+        Ok(r)
+    }
+
+    fn until_end(&mut self, stream: usize) -> Result<Range<usize>, Error> {
+        let stream = if self.map.is_empty() { stream } else { *self.map.get(stream).ok_or(Error::BadBlock)? };
+        let s = self.streams.get_mut(stream).ok_or(Error::BadBlock)?;
+        let n = memchr::memchr(STR_END, &self.hist[s.clone()]).ok_or(Error::Eof)?;
+        let r = s.start..s.start + n;
+        s.start = r.end + 1;
+        Ok(r)
+    }
+
+    fn bytes(&self, r: Range<usize>) -> &[u8] {
+        &self.hist[r]
+    }
+
+    fn base(&self) -> &[u8] {
+        &self.hist
+    }
+
+    fn copy_range(&mut self, _stream: usize, r: Range<usize>) {
+        self.out.extend_from_slice(&self.hist[r]);
+    }
 }
 
 /// Like `put_zvarint`, but on a stack buffer: (bytes, length).
@@ -129,6 +225,9 @@ const TUPLE_MAX: u64 = 8;
 
 /// Slot of `Walker::planes` for the offsets of the decimal floats `33` (§7.1).
 const OFFSET_PLANE: usize = 10;
+
+/// Slot of `Walker::planes` for the source index of the derived strings (§7.1).
+const DERIVED_PLANE: usize = 11;
 
 /// Inverse of the zigzag used by `put_zvarint`.
 fn unzigzag(z: u64) -> i64 {
@@ -178,8 +277,9 @@ struct Walker<'a, S> {
     cols: Vec<Vec<u32>>,
     /// plane stream of each (stream, byte position) pair
     /// indexed by stream; `u32::MAX` = plane not yet assigned. k < 10 (zvarint) or < 8 (float);
-    /// `OFFSET_PLANE` holds the offsets of the decimal floats `33`
-    planes: Vec<[u32; OFFSET_PLANE + 1]>,
+    /// `OFFSET_PLANE` holds the offsets of the decimal floats `33`, `DERIVED_PLANE` the source
+    /// index of the derived strings
+    planes: Vec<[u32; DERIVED_PLANE + 1]>,
     /// tuple stream of each (stream, element position) pair, `u32::MAX` = not yet assigned
     tuples: Vec<[u32; TUPLE_MAX as usize]>,
     /// last int of each stream (§7.1), `0` at the start of the block
@@ -188,6 +288,16 @@ struct Walker<'a, S> {
     prec_date: Prec,
     /// last decimal-float mantissa of each stream (§7.1), `0` at the start of the block
     prec_dec: Prec,
+    /// whether the last value of each stream is a string (§7.1); absent = no
+    strs: Vec<bool>,
+    /// streams whose last value is a string: `0` lets the other values skip the lookup
+    str_live: usize,
+    /// recent values of the walk, sources of the derived strings (§7.1)
+    recent: Recent,
+    /// packing: streams that keep trying derived strings
+    gate: Gate,
+    /// unpacking: bytes of the derived string being rebuilt
+    scratch: Vec<u8>,
     /// first free id: stream 0 always exists
     next: usize,
 }
@@ -203,6 +313,11 @@ impl<'a, S: Sink> Walker<'a, S> {
             prec_int: Prec::default(),
             prec_date: Prec::default(),
             prec_dec: Prec::default(),
+            strs: Vec::new(),
+            str_live: 0,
+            recent: Recent::default(),
+            gate: Gate::default(),
+            scratch: Vec::new(),
             next: 1,
         }
     }
@@ -311,6 +426,7 @@ impl<'a, S: Sink> Walker<'a, S> {
     /// otherwise it keeps the original encoding. Unpacking: raw int.
     fn int(&mut self, stream: usize, ty: u8, low: u8) -> Result<(), Error> {
         let n = self.param(stream, low, false)?;
+        self.recent.push_int(if ty == 1 { n as i128 } else { -(n as i128) - 1 });
         if !S::PACKING {
             self.emit_tag(stream, ty, n);
             return Ok(());
@@ -347,6 +463,7 @@ impl<'a, S: Sink> Walker<'a, S> {
                 let prec = self.prec_int.get(stream);
                 let v = prec.wrapping_add(delta);
                 self.prec_int.set(stream, v);
+                self.recent.push_int(v as i128);
                 if v >= 0 {
                     self.emit_tag(stream, 1, v as u64);
                 } else {
@@ -414,14 +531,160 @@ impl<'a, S: Sink> Walker<'a, S> {
         Err(Error::BadVarint)
     }
 
+    /// Records whether the last value of `stream` is a string and returns the previous state.
+    #[inline]
+    fn set_str(&mut self, stream: usize, is: bool) -> bool {
+        if stream >= self.strs.len() {
+            if !is {
+                return false;
+            }
+            self.strs.resize(stream + 1, false);
+        }
+        let was = std::mem::replace(&mut self.strs[stream], is);
+        self.str_live = self.str_live + is as usize - was as usize;
+        was
+    }
+
+    /// Unpacking: consumes what precedes the next value of `stream` (string marker or escape)
+    /// and says whether it is a string: `Some(derived)`, or `None` for any other value.
+    fn next_str(&mut self, stream: usize) -> Result<Option<bool>, Error> {
+        let b = self.sink.peek(stream)?;
+        self.str_kind(stream, b)
+    }
+
+    /// As `next_str`, with the next byte `b` of `stream` already peeked. Streams without
+    /// strings leave at once.
+    #[inline(always)]
+    fn str_kind(&mut self, stream: usize, b: u8) -> Result<Option<bool>, Error> {
+        if self.str_live == 0 && b < MARK_STR {
+            return Ok(None);
+        }
+        self.str_marker(stream, b)
+    }
+
+    /// `str_kind` when the stream may hold strings: kept out of the path of the other values.
+    #[inline(never)]
+    fn str_marker(&mut self, stream: usize, b: u8) -> Result<Option<bool>, Error> {
+        let was = self.strs.get(stream).copied().unwrap_or(false);
+        if !was && b != MARK_STR && b != MARK_DERIVED {
+            return Ok(None);
+        }
+        let kind = match (was, b) {
+            (_, MARK_DERIVED) => {
+                self.sink.get(stream)?;
+                Some(true)
+            }
+            (false, _) => {
+                self.sink.get(stream)?;
+                Some(false)
+            }
+            (true, ESCAPE) => {
+                self.sink.get(stream)?;
+                // a string after the escape would have two encodings
+                let tag = self.sink.peek(stream)?;
+                if tag == MARK_STR || tag == MARK_DERIVED {
+                    return Err(Error::BadTag(tag));
+                }
+                None
+            }
+            // after a string, a string has no marker
+            (true, _) => Some(false),
+        };
+        self.set_str(stream, kind.is_some());
+        Ok(kind)
+    }
+
+    /// Packing: a literal string of `stream` (tag `4x` already read) as delimited or derived.
+    /// `was` says whether the previous value of the stream was a string.
+    fn pack_str(&mut self, stream: usize, low: u8, was: bool) -> Result<(), Error> {
+        let n = usize::try_from(self.param(stream, low, false)?).map_err(|_| Error::BadBlock)?;
+        let r = self.sink.take(stream, n)?;
+        debug_assert!(!self.sink.bytes(r.clone()).contains(&STR_END), "entropy::pack: string is not UTF-8");
+        let mut source = None;
+        if n >= MIN_LEN && self.gate.searching(stream) {
+            let found = self.recent.find(self.sink.bytes(r.clone()), self.sink.base());
+            if self.gate.record(stream, found.is_some()) {
+                source = found;
+            }
+        }
+        match source {
+            Some((i, at, len)) => {
+                self.sink.put(stream, MARK_DERIVED);
+                let p = self.plane(stream, DERIVED_PLANE);
+                self.sink.put(p, i as u8);
+                self.sink.copy_range(stream, r.start..r.start + at);
+                self.sink.put(stream, STR_END);
+                self.sink.copy_range(stream, r.start + at + len..r.end);
+            }
+            None => {
+                if !was {
+                    self.sink.put(stream, MARK_STR);
+                }
+                self.sink.copy_range(stream, r.clone());
+            }
+        }
+        self.sink.put(stream, STR_END);
+        self.recent.push_at(r);
+        Ok(())
+    }
+
+    /// Unpacking: a string of `stream`, delimited or derived, rewritten as the tag `4x` of §6.
+    fn unpack_str(&mut self, stream: usize, derived: bool) -> Result<(), Error> {
+        if derived {
+            self.derived(stream)?;
+            let bytes = std::mem::take(&mut self.scratch);
+            self.emit_tag(stream, 4, bytes.len() as u64);
+            self.put_all(stream, &bytes);
+            self.scratch = bytes;
+        } else {
+            let r = self.sink.until_end(stream)?;
+            self.emit_tag(stream, 4, r.len() as u64);
+            self.sink.copy_range(stream, r.clone());
+            self.recent.push_at(r);
+        }
+        Ok(())
+    }
+
+    /// Unpacking: rebuilds in `scratch` the derived string of `stream` whose marker has been
+    /// read (prefix, source, suffix) and records it among the recent values.
+    fn derived(&mut self, stream: usize) -> Result<(), Error> {
+        let p = self.plane(stream, DERIVED_PLANE);
+        let i = self.sink.get(p)? as usize;
+        let prefix = self.sink.until_end(stream)?;
+        let suffix = self.sink.until_end(stream)?;
+        self.scratch.clear();
+        self.scratch.extend_from_slice(self.sink.bytes(prefix));
+        self.scratch.extend_from_slice(self.recent.get(i, self.sink.base()).ok_or(Error::BadIndex)?);
+        self.scratch.extend_from_slice(self.sink.bytes(suffix));
+        self.recent.push(&self.scratch);
+        Ok(())
+    }
+
     /// A value (§6). `stream` is the current stream, `depth` the nesting level.
     /// `in_list` says whether the value is an element of a list.
     fn value(&mut self, stream: usize, depth: usize, in_list: bool) -> Result<(), Error> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
+        if !S::PACKING {
+            if let Some(derived) = self.next_str(stream)? {
+                return self.unpack_str(stream, derived);
+            }
+        }
         let tag = self.sink.get(stream)?;
         let (ty, low) = (tag >> 4, tag & 0x0F);
+        if S::PACKING {
+            let was = self.set_str(stream, ty == 0x4);
+            if ty == 0x4 {
+                return self.pack_str(stream, low, was);
+            }
+            if was {
+                self.sink.put(stream, ESCAPE);
+            }
+        } else if ty == 0x4 {
+            // in packed streams the strings are always delimited
+            return Err(Error::BadTag(tag));
+        }
         // numbers: the tag written depends on the direction, handled by the branch
         match ty {
             0x1 | 0x2 => return self.int(stream, ty, low),
@@ -444,8 +707,8 @@ impl<'a, S: Sink> Walker<'a, S> {
                     self.sink.put(p, b);
                 }
             }
-            // literal string and bytes
-            0x4 | 0x6 => {
+            // bytes (literal strings are handled above)
+            0x6 => {
                 let n = self.param(stream, low, true)?;
                 self.payload(stream, n)?;
             }
@@ -1008,8 +1271,73 @@ mod tests {
     fn reserved_marker_is_rejected() {
         let mut packed = Vec::new();
         put_varint(&mut packed, 2);
-        put_stream(&mut packed, &[0xD2], &mut crate::lz::LzEncoder::new());
-        assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadTag(0xD2))));
+        put_stream(&mut packed, &[0xD3], &mut crate::lz::LzEncoder::new());
+        assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadTag(0xD3))));
+    }
+
+    /// Packed data made of the given logical streams, none merged.
+    fn packed_of(streams: &[&[u8]]) -> Vec<u8> {
+        let mut packed = Vec::new();
+        put_varint(&mut packed, (streams.len() as u64) << 1);
+        let mut lz = crate::lz::LzEncoder::new();
+        for s in streams {
+            put_stream(&mut packed, s, &mut lz);
+        }
+        packed
+    }
+
+    fn str_item(d: &mut Vec<u8>, s: &str) {
+        put_tag(d, 4, s.len() as u64);
+        d.extend_from_slice(s.as_bytes());
+    }
+
+    #[test]
+    fn strings_are_delimited() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 5);
+        str_item(&mut d, "ab");
+        str_item(&mut d, "");
+        put_tag(&mut d, 0, 0);
+        str_item(&mut d, "cd");
+        put_tag(&mut d, 6, 1);
+        d.push(0xFF);
+        let (streams, count, _) = route(&d, 1, &[]);
+        assert_eq!(count, 1);
+        // marker only on the first string of a run, escape before a value that follows a string
+        assert_eq!(streams[0], [&[0x75, 0xD2][..], b"ab", &[0xFF, 0xFF, 0xFE, 0x00, 0xD2], b"cd", &[0xFF, 0xFE, 0x61, 0xFF]].concat());
+        roundtrip(&d, 1, &[]);
+    }
+
+    #[test]
+    fn strings_are_derived_from_recent_values() {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 4);
+        str_item(&mut d, "name-1");
+        str_item(&mut d, "http://x/name-1/");
+        put_tag(&mut d, 1, 123456);
+        str_item(&mut d, "123456");
+        let (streams, count, _) = route(&d, 1, &[]);
+        // stream 0, source index of the derived strings, then the three delta planes of the int
+        assert_eq!(count, 5);
+        assert_eq!(streams[0], [&[0x74, 0xD2][..], b"name-1", &[0xFF, 0xFD], b"http://x/", &[0xFF], b"/", &[0xFF, 0xFE, 0xD0, 0xFD, 0xFF, 0xFF]].concat());
+        assert_eq!(streams[1], [0, 0]);
+        roundtrip(&d, 1, &[]);
+    }
+
+    #[test]
+    fn malformed_strings_are_rejected() {
+        // a tag 4x left in a packed stream
+        assert!(matches!(unpack(&packed_of(&[&[0x41, b'a']]), 1, &[]), Err(Error::BadTag(0x41))));
+        // no terminator
+        assert!(matches!(unpack(&packed_of(&[&[0xD2, b'a']]), 1, &[]), Err(Error::Eof)));
+        // a string marker after the escape
+        let s = [0x72, 0xD2, b'a', 0xFF, 0xFE, 0xD2, b'b', 0xFF];
+        assert!(matches!(unpack(&packed_of(&[&s]), 1, &[]), Err(Error::BadTag(0xD2))));
+        // an escape that follows no string
+        assert!(matches!(unpack(&packed_of(&[&[0xFE, 0x00]]), 1, &[]), Err(Error::BadTag(0xFE))));
+        // a derived string whose source is not among the recent values
+        assert!(matches!(unpack(&packed_of(&[&[0xFD, 0xFF, 0xFF], &[0]]), 1, &[]), Err(Error::BadIndex)));
+        assert!(matches!(unpack(&packed_of(&[&[0x72, 0xD2, b'a', b'b', b'c', b'd', 0xFF, 0xFD, 0xFF, 0xFF], &[1]]), 1, &[]), Err(Error::BadIndex)));
     }
 
     #[test]

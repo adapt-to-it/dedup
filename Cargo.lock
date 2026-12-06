@@ -112,6 +112,7 @@ dependencies = [
  "aho-corasick",
  "crc32c",
  "flate2",
+ "memchr",
  "rmp-serde",
  "serde",
  "serde_json",

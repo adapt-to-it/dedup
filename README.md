@@ -20,10 +20,9 @@ key sets), repeated values and frequent substrings into a per-message legend and
 occurrence with a small index. A second level (L4) splits the remaining values into typed
 columns and compresses each column with LZ77-style matching and canonical Huffman codes.
 Messages remain self-contained: no external dictionary or schema is needed to decode them.
-On the 14 documents of the public simdjson-data corpus, deDUP L4 is **22.7%** of compact JSON
+On the 14 documents of the public simdjson-data corpus, deDUP L4 is **22.1%** of compact JSON
 in aggregate, against 32.2% for JSON+gzip and 28.7% for JSON+zstd; it is smaller than
-JSON+gzip on 11 of 14 files and than JSON+zstd on 12, and decodes faster than both pipelines
-on all 14.
+JSON+gzip and JSON+zstd on all 14 files, and decodes faster than both pipelines on all 14.
 
 ## 1. Motivation
 
@@ -64,7 +63,9 @@ global legend, never on other blocks.
 **Level 4 (columns and entropy).** Values are routed into typed streams (integers with delta
 coding, floats, strings, dates, decimals, structure). Each stream is coded with an LZ77-style
 match finder and canonical Huffman codes, and falls back to a plain encoding whenever that is
-smaller. The legend itself is packed into two compressed streams.
+smaller. Strings are delimited rather than length-prefixed, and a string that contains one of
+the last few values (a URL built from a name, an id repeated as text) is written as a reference
+to that value plus the text around it. The legend itself is packed into two compressed streams.
 
 **Decoder-defined format.** The specification describes how to read a message; how an encoder
 finds repetitions (hashing, SIMD, heuristics) is not normative.
@@ -85,19 +86,19 @@ parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_
 |---|--:|--:|--:|--:|--:|
 | citm_catalog | 500 KB | 68.5% | 3.2% | 2.5% | **1.9%** |
 | instruments | 108 KB | 78.1% | 2.7% | 2.9% | **2.7%** |
-| twitter | 467 KB | 86.0% | 9.5% | 8.8% | **8.5%** |
-| random | 461 KB | 82.4% | 15.1% | 14.1% | **9.7%** |
-| gsoc-2018 | 3.1 MB | 97.5% | 33.3% | 14.9% | **13.2%** |
-| apache_builds | 95 KB | 88.8% | **10.9%** | 12.2% | 13.6% |
+| twitter | 467 KB | 86.0% | 9.5% | 8.8% | **8.0%** |
+| apache_builds | 95 KB | 88.8% | 10.9% | 12.2% | **8.4%** |
+| random | 461 KB | 82.4% | 15.1% | 14.1% | **9.6%** |
+| gsoc-2018 | 3.1 MB | 97.5% | 33.3% | 14.9% | **12.9%** |
+| amazon_cellphones | 278 KB | 97.1% | 17.3% | 18.2% | **15.4%** |
 | canada | 2.1 MB | 51.2% | 26.5% | 27.3% | **15.9%** |
 | marine_ik | 1.8 MB | 83.9% | 22.4% | 23.7% | **16.6%** |
-| amazon_cellphones | 278 KB | 97.1% | **17.3%** | 18.2% | 17.7% |
-| github_events | 53 KB | 91.8% | 17.8% | **17.3%** | 18.5% |
+| github_events | 53 KB | 91.8% | 17.8% | 17.3% | **16.9%** |
+| update-center | 533 KB | 89.3% | 22.2% | 21.9% | **18.8%** |
 | mesh | 651 KB | 63.6% | 28.5% | 28.3% | **19.2%** |
-| update-center | 533 KB | 89.3% | 22.2% | 21.9% | **20.3%** |
-| semanticscholar-corpus | 8.6 MB | 93.4% | 40.9% | 39.6% | **32.4%** |
+| semanticscholar-corpus | 8.6 MB | 93.4% | 40.9% | 39.6% | **31.5%** |
 | numbers | 150 KB | 60.0% | 45.6% | 45.1% | **35.7%** |
-| **whole corpus** | **18.9 MB** | **85.9%** | **32.2%** | **28.7%** | **22.7%** |
+| **whole corpus** | **18.9 MB** | **85.9%** | **32.2%** | **28.7%** | **22.1%** |
 
 ![Encode and decode time per document on a logarithmic scale for deDUP L4, JSON+zstd, JSON+gzip and MessagePack](docs/charts/time.svg)
 
@@ -105,22 +106,20 @@ parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_
 
 | format | encode ms | decode ms |
 |---|--:|--:|
-| JSON | 20.1 | 63.5 |
-| MessagePack | 9.9 | 51.9 |
-| JSON+gzip | 428.4 | 117.8 |
-| JSON+zstd | 83.2 | 82.3 |
-| deDUP L4 | 159.6 | 50.9 |
+| JSON | 20.7 | 65.0 |
+| MessagePack | 11.9 | 53.7 |
+| JSON+gzip | 439.9 | 123.5 |
+| JSON+zstd | 85.3 | 86.4 |
+| deDUP L4 | 166.7 | 54.3 |
 
 Decoding deDUP L4 is about 1.2× faster than parsing uncompressed JSON, and on par with
-MessagePack, while transferring less than a quarter of the bytes. Encoding is about 2.7× faster than
+MessagePack, while transferring less than a quarter of the bytes. Encoding is about 2.6× faster than
 JSON+gzip and about 2× slower than JSON+zstd at level 3.
 
 ## 4. Limitations
 
 - **Encoding speed.** zstd at level 3 encodes faster; deDUP spends the difference on finding
   repetitions.
-- **Some string-heavy documents.** On `apache_builds`, `amazon_cellphones` and
-  `github_events` gzip or zstd remains smaller, by up to 2.7 points.
 - **No random update in place.** Changing a value requires re-encoding the message; the
   format is designed for transfer, not as a mutable store.
 - **JavaScript type mapping.** Dates map to `Date` (millisecond precision, offset not kept)

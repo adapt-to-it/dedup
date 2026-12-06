@@ -102,6 +102,35 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
         ),
         ("empty-values", vec![Value::Str(String::new()), Value::Bytes(Vec::new())]),
         ("str-unicode", vec![Value::Str("città 🦀 — naïve 日本".to_string())]),
+        (
+            "str-runs",
+            vec![Value::List(vec![
+                Value::Str("alpha".into()),
+                Value::Str(String::new()),
+                Value::Str("città".into()),
+                Value::Int(7),
+                Value::Str("beta".into()),
+                Value::Bytes(vec![0xFF, 0xFE]),
+                Value::Null,
+                Value::Str("gamma".into()),
+            ])],
+        ),
+        (
+            "str-derived",
+            vec![Value::List(
+                (0..12i64)
+                    .map(|i| {
+                        let name = format!("job-{}", i * 37 + 5);
+                        Value::Map(vec![
+                            ("id".into(), Value::Int(100_000 + i * 991)),
+                            ("id_str".into(), Value::Str((100_000 + i * 991).to_string())),
+                            ("name".into(), Value::Str(name.clone())),
+                            ("url".into(), Value::Str(format!("https://example.org/job/{name}/"))),
+                        ])
+                    })
+                    .collect(),
+            )],
+        ),
         ("str-nul", vec![Value::Str("a\0b".to_string())]),
         ("bytes", vec![Value::Bytes(vec![0x00, 0xff, 0x10])]),
         ("empty-list-map", vec![Value::List(Vec::new()), Value::Map(Vec::new())]),

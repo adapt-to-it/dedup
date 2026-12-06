@@ -22,10 +22,19 @@ impl Walker<'_, UnpackSink> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
-        let tag = self.peek(stream)?;
+        let mut tag = self.peek(stream)?;
+        match self.str_kind(stream, tag)? {
+            Some(derived) => return self.str_value(stream, derived),
+            // the escape, if any, has been consumed
+            None if tag == super::ESCAPE => tag = self.peek(stream)?,
+            None => {}
+        }
         let (ty, low) = (tag >> 4, tag & 0x0F);
         // numbers with a marker, and floats: the tag is consumed here, the payload comes from the planes
         match ty {
+            // in packed streams the strings are always delimited
+            0x4 => return Err(Error::BadTag(tag)),
+            0x1 | 0x2 => return self.int_leaf(stream, depth, scope),
             0xD => {
                 self.sink.get(stream)?;
                 return self.marker_value(stream, tag);
@@ -79,6 +88,30 @@ impl Walker<'_, UnpackSink> {
         Ok(v)
     }
 
+    /// Int left with its §6 bytes: a recent value like the others.
+    #[inline(never)]
+    fn int_leaf(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
+        let v = self.leaf(stream, depth, scope)?;
+        if let Value::Int(i) = v {
+            self.recent.push_int(i as i128);
+        }
+        Ok(v)
+    }
+
+    /// A string of `stream`, delimited or derived, with the same updates as `unpack_str`.
+    #[inline(never)]
+    fn str_value(&mut self, stream: usize, derived: bool) -> Result<Value, Error> {
+        let bytes = if derived {
+            self.derived(stream)?;
+            self.scratch.clone()
+        } else {
+            let r = self.sink.until_end(stream)?;
+            self.recent.push_at(r.clone());
+            self.sink.bytes(r).to_vec()
+        };
+        String::from_utf8(bytes).map(Value::Str).map_err(|_| Error::BadUtf8)
+    }
+
     /// `D0`/`D1`: int or UTC date, with the same updates as `marker`.
     fn marker_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
         match tag & 0x0F {
@@ -87,6 +120,7 @@ impl Walker<'_, UnpackSink> {
                 let prec = self.prec_int.get(stream);
                 let v = prec.wrapping_add(delta);
                 self.prec_int.set(stream, v);
+                self.recent.push_int(v as i128);
                 Ok(Value::Int(v))
             }
             1 => {
