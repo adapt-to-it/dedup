@@ -1,7 +1,11 @@
-//! Benchmark: deDUP against JSON, JSON+gzip, JSON+zstd and MessagePack.
+//! Benchmark: deDUP against JSON and MessagePack, plain and behind gzip-6, zstd-3, zstd-19 and
+//! brotli-11, on whole documents; and, on small messages (one record each), also against zstd
+//! with a trained dictionary.
 //!
 //! Usage: `cargo run --release --example bench -- [--quick] [--corpus <dir>]`
-//! Prints a table to stdout and writes `bench_results.md` in the crate root.
+//! Prints the tables to stdout and writes `bench_results.md` and `bench_results_small.md`
+//! (`bench_corpus.md` and `bench_corpus_small.md` with `--corpus`) in the crate root.
+use std::cell::RefCell;
 use std::env;
 use std::fs;
 use std::hint::black_box;
@@ -14,6 +18,7 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use flate2::Compression;
 use serde_json::{json, Value as Json};
+use zstd::bulk::{Compressor, Decompressor};
 
 const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
 
@@ -263,6 +268,21 @@ fn gunzip(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Brotli at quality 11 (the maximum). The window covers the whole input, up to 16 MiB (lgwin 24,
+/// the largest of RFC 7932): a larger one changes nothing but the memory the encoder sets up.
+fn brotli11(raw: &[u8]) -> Vec<u8> {
+    let lgwin = (usize::BITS - raw.len().leading_zeros()).clamp(16, 24);
+    let mut enc = brotli::CompressorWriter::new(Vec::new(), 4096, 11, lgwin);
+    enc.write_all(raw).expect("brotli");
+    enc.into_inner()
+}
+
+fn unbrotli(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    brotli::Decompressor::new(bytes, 4096).read_to_end(&mut out).expect("unbrotli");
+    out
+}
+
 fn median(mut xs: Vec<f64>) -> f64 {
     xs.sort_by(|a, b| a.total_cmp(b));
     xs[xs.len() / 2]
@@ -288,6 +308,14 @@ fn measure<T>(runs: usize, enc: impl Fn() -> Vec<u8>, dec: impl Fn(&[u8]) -> T) 
     (bytes.len(), enc_ms, dec_ms)
 }
 
+/// Like `measure`, over `n` messages each encoded on its own: totals of bytes and of times.
+fn measure_each<T>(runs: usize, n: usize, enc: impl Fn(usize) -> Vec<u8>, dec: impl Fn(&[u8]) -> T) -> (usize, f64, f64) {
+    let out: Vec<Vec<u8>> = (0..n).map(&enc).collect();
+    let enc_ms = time(runs, || (0..n).map(|i| enc(i).len()).sum::<usize>());
+    let dec_ms = time(runs, || out.iter().for_each(|b| drop(black_box(dec(b)))));
+    (out.iter().map(Vec::len).sum(), enc_ms, dec_ms)
+}
+
 struct Row {
     dataset: &'static str,
     format: &'static str,
@@ -308,6 +336,22 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
     let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
     let back = dedup::decode(&dedup::encode(roots, &l4)).expect("decode deDUP L4");
     assert!(back == roots, "deDUP L4 roundtrip differs on dataset {name}");
+    let raw = serde_json::to_vec(doc).unwrap();
+    assert!(unbrotli(&brotli11(&raw)) == raw, "brotli roundtrip differs on dataset {name}");
+    let json_zstd = |level: i32| {
+        measure(
+            runs,
+            || zstd::encode_all(serde_json::to_vec(doc).unwrap().as_slice(), level).unwrap(),
+            |b| serde_json::from_slice::<Json>(&zstd::decode_all(b).unwrap()).unwrap(),
+        )
+    };
+    let msgpack_zstd = |level: i32| {
+        measure(
+            runs,
+            || zstd::encode_all(rmp_serde::to_vec(doc).unwrap().as_slice(), level).unwrap(),
+            |b| rmp_serde::from_slice::<Json>(&zstd::decode_all(b).unwrap()).unwrap(),
+        )
+    };
 
     vec![
         row(
@@ -324,20 +368,20 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
                 |b| serde_json::from_slice::<Json>(&gunzip(b)).unwrap(),
             ),
         ),
+        row(name, "JSON+zstd", json_zstd(3)),
+        row(name, "JSON+zstd-19", json_zstd(19)),
         row(
             name,
-            "JSON+zstd",
-            measure(
-                runs,
-                || zstd::encode_all(serde_json::to_vec(doc).unwrap().as_slice(), 3).unwrap(),
-                |b| serde_json::from_slice::<Json>(&zstd::decode_all(b).unwrap()).unwrap(),
-            ),
+            "JSON+brotli-11",
+            measure(runs, || brotli11(&serde_json::to_vec(doc).unwrap()), |b| serde_json::from_slice::<Json>(&unbrotli(b)).unwrap()),
         ),
         row(
             name,
             "MessagePack",
             measure(runs, || rmp_serde::to_vec(doc).unwrap(), |b| rmp_serde::from_slice::<Json>(b).unwrap()),
         ),
+        row(name, "MessagePack+zstd", msgpack_zstd(3)),
+        row(name, "MessagePack+zstd-19", msgpack_zstd(19)),
         row(
             name,
             "deDUP",
@@ -365,6 +409,74 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
     ]
 }
 
+/// Records of a document for the small-message benchmark: the top-level array, or the longest
+/// array among the values of the top-level object. None below 100 records or if not all objects.
+fn records(doc: &Json) -> Option<&Vec<Json>> {
+    let best = match doc {
+        Json::Array(xs) => Some(xs),
+        Json::Object(m) => m.values().filter_map(Json::as_array).max_by_key(|xs| xs.len()),
+        _ => None,
+    }?;
+    (best.len() >= 100 && best.iter().all(Json::is_object)).then_some(best)
+}
+
+/// Small messages: every record is a message of its own, so nothing is shared between records
+/// except the zstd dictionary, trained on the even records. Every format is measured on the odd
+/// ones (at most 1000); sizes and times are totals. Returns the rows and a note on the dictionary.
+fn run_records(name: &'static str, recs: &[Json], runs: usize) -> (Vec<Row>, String) {
+    let train: Vec<Vec<u8>> = recs.iter().step_by(2).map(|r| serde_json::to_vec(r).unwrap()).collect();
+    let test: Vec<&Json> = recs.iter().skip(1).step_by(2).take(1000).collect();
+    let roots: Vec<[Value; 1]> = test.iter().map(|r| [to_dedup(r)]).collect();
+    let n = test.len();
+    // 112640 bytes is the default of `zstd --train`; smaller only if the samples are too few
+    let dict = [112_640, 32_768, 8_192, 2_048]
+        .iter()
+        .find_map(|&size| zstd::dict::from_samples(&train, size).ok())
+        .expect("zstd dictionary");
+    let cap = test.iter().map(|r| serde_json::to_vec(r).unwrap().len()).max().unwrap();
+    let json = |i: usize| serde_json::to_vec(test[i]).unwrap();
+    let parse = |b: &[u8]| serde_json::from_slice::<Json>(b).unwrap();
+    let with_dict = |level: i32| {
+        let c = RefCell::new(Compressor::with_dictionary(level, &dict).unwrap());
+        let d = RefCell::new(Decompressor::with_dictionary(&dict).unwrap());
+        measure_each(runs, n, |i| c.borrow_mut().compress(&json(i)).unwrap(), |b| parse(&d.borrow_mut().decompress(b, cap).unwrap()))
+    };
+    let l3 = EncodeOptions::default();
+    let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+    for r in &roots {
+        assert!(dedup::decode(&dedup::encode(r, &l4)).expect("decode deDUP L4") == r, "deDUP L4 roundtrip differs on a record of {name}");
+    }
+    let rows = vec![
+        row(name, "JSON", measure_each(runs, n, json, parse)),
+        row(name, "MessagePack", measure_each(runs, n, |i| rmp_serde::to_vec(test[i]).unwrap(), |b| rmp_serde::from_slice::<Json>(b).unwrap())),
+        row(name, "JSON+zstd-19", measure_each(runs, n, |i| zstd::bulk::compress(&json(i), 19).unwrap(), |b| parse(&zstd::bulk::decompress(b, cap).unwrap()))),
+        row(name, "JSON+brotli-11", measure_each(runs, n, |i| brotli11(&json(i)), |b| parse(&unbrotli(b)))),
+        row(name, "JSON+zstd-3+dict", with_dict(3)),
+        row(name, "JSON+zstd-19+dict", with_dict(19)),
+        row(name, "deDUP", measure_each(runs, n, |i| dedup::encode(&roots[i], &l3), |b| dedup::decode(b).unwrap())),
+        row(name, "deDUP L4", measure_each(runs, n, |i| dedup::encode(&roots[i], &l4), |b| dedup::decode(b).unwrap())),
+    ];
+    let note = format!("- `{name}`: {n} records measured; dictionary of {} bytes trained on {} other records\n", dict.len(), train.len());
+    (rows, note)
+}
+
+/// The rows as a Markdown table.
+fn table(rows: &[Row]) -> String {
+    let mut md = String::from("| dataset | format | bytes | % vs JSON | encode ms | decode ms |\n|---|---|--:|--:|--:|--:|\n");
+    for r in rows {
+        md.push_str(&format!("| {} | {} | {} | {:.1}% | {:.2} | {:.2} |\n", r.dataset, r.format, r.bytes, pct_vs_json(rows, r), r.enc_ms, r.dec_ms));
+    }
+    md
+}
+
+/// Prints the rows to stdout.
+fn show(rows: &[Row]) {
+    println!("{:<22} {:<20} {:>10} {:>10} {:>11} {:>11}", "dataset", "format", "bytes", "% vs JSON", "encode ms", "decode ms");
+    for r in rows {
+        println!("{:<22} {:<20} {:>10} {:>9.1}% {:>11.2} {:>11.2}", r.dataset, r.format, r.bytes, pct_vs_json(rows, r), r.enc_ms, r.dec_ms);
+    }
+}
+
 /// Size as a percentage of the JSON of the same dataset.
 fn pct_vs_json(rows: &[Row], r: &Row) -> f64 {
     let base = rows
@@ -381,6 +493,14 @@ fn main() {
 
     let corpus = env::args().skip_while(|a| a != "--corpus").nth(1);
     let mut rows = Vec::new();
+    let (mut small, mut notes) = (Vec::new(), String::new());
+    let mut each_record = |name: &'static str, doc: &Json| {
+        if let Some(recs) = records(doc) {
+            let (r, note) = run_records(name, recs, runs);
+            small.extend(r);
+            notes.push_str(&note);
+        }
+    };
     if let Some(dir) = &corpus {
         // Each corpus file is a dataset; .ndjson = one root per line.
         let mut files: Vec<_> = fs::read_dir(dir).expect("corpus directory").filter_map(|e| e.ok()).map(|e| e.path()).collect();
@@ -398,50 +518,36 @@ fn main() {
                 (doc, roots)
             };
             rows.extend(run_dataset(name, &doc, &roots, runs));
+            each_record(name, &doc);
         }
     } else {
         for (name, recs) in [("users", users(n)), ("orders", orders(n)), ("logs", logs(n))] {
             let roots: Vec<Value> = recs.iter().map(to_dedup).collect();
             let doc = Json::Array(recs);
             rows.extend(run_dataset(name, &doc, &roots, runs));
+            each_record(name, &doc);
         }
     }
 
-    println!(
-        "{:<22} {:<14} {:>10} {:>10} {:>11} {:>11}",
-        "dataset", "format", "bytes", "% vs JSON", "encode ms", "decode ms"
-    );
-    for r in &rows {
-        println!(
-            "{:<22} {:<14} {:>10} {:>9.1}% {:>11.2} {:>11.2}",
-            r.dataset,
-            r.format,
-            r.bytes,
-            pct_vs_json(&rows, r),
-            r.enc_ms,
-            r.dec_ms
-        );
-    }
+    show(&rows);
+    println!("\nsmall messages (one record each)");
+    show(&small);
 
     let mode = if quick { " (--quick)" } else { "" };
-    let mut md = if corpus.is_some() { format!("# deDUP benchmark on the simdjson-data corpus\n\nTimings are the median of {runs} run(s).\n\n") } else { format!(
-        "# deDUP benchmark\n\nN = {n} records per dataset, timings are the median of {runs} run(s){mode}.\n\n"
-    ) };
-    md.push_str("| dataset | format | bytes | % vs JSON | encode ms | decode ms |\n");
-    md.push_str("|---|---|--:|--:|--:|--:|\n");
-    for r in &rows {
-        md.push_str(&format!(
-            "| {} | {} | {} | {:.1}% | {:.2} | {:.2} |\n",
-            r.dataset,
-            r.format,
-            r.bytes,
-            pct_vs_json(&rows, r),
-            r.enc_ms,
-            r.dec_ms
-        ));
+    let (title, out) = if corpus.is_some() {
+        (format!("# deDUP benchmark on the simdjson-data corpus\n\nTimings are the median of {runs} run(s).\n\n"), "bench_corpus")
+    } else {
+        (format!("# deDUP benchmark\n\nN = {n} records per dataset, timings are the median of {runs} run(s){mode}.\n\n"), "bench_results")
+    };
+    let small_title = format!(
+        "# deDUP benchmark, small messages\n\nEvery record is encoded as a message of its own: bytes and times are totals over the records \
+         measured, timings the median of {runs} run(s){mode}. The zstd dictionary is trained on the even records, every format is \
+         measured on the odd ones (at most 1000), and the dictionary bytes are not counted in the sizes.\n\n{notes}\n"
+    );
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for (name, md) in [(out.to_string(), title + &table(&rows)), (format!("{out}_small"), small_title + &table(&small))] {
+        let path = root.join(format!("{name}.md"));
+        fs::write(&path, md).expect("write benchmark results");
+        println!("wrote {}", path.display());
     }
-    let out = if corpus.is_some() { "bench_corpus.md" } else { "bench_results.md" };
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(out);
-    fs::write(&path, md).expect("write benchmark results");
-    println!("\nwrote {}", path.display());
 }
