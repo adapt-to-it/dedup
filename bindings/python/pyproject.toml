@@ -10,8 +10,8 @@ readme = "README.md"
 requires-python = ">=3.9"
 authors = [{ name = "adapt-to-it" }]
 keywords = ["serialization", "binary format", "json alternative", "compression", "deduplication", "messagepack", "cbor", "columnar", "huffman"]
-license = "PolyForm-Noncommercial-1.0.0"
-license-files = ["LICENSE.md", "NOTICE", "COMMERCIAL.md"]
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

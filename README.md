@@ -1,7 +1,7 @@
 # deDUP — a compact binary serialization format with in-message deduplication
 
 [![CI](https://github.com/adapt-to-it/dedup/actions/workflows/ci.yml/badge.svg)](https://github.com/adapt-to-it/dedup/actions/workflows/ci.yml)
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE.md)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
 [![Format: v1](https://img.shields.io/badge/format-v1-informational)](SPEC.md)
 
 **deDUP** is a self-describing binary serialization format for structured data and a
@@ -237,6 +237,10 @@ If you use deDUP in research, please cite it using [CITATION.cff](CITATION.cff)
 
 ## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE.md): free for any noncommercial use, including
-research, education and personal projects. Commercial use requires a license from the
-author — see [COMMERCIAL.md](COMMERCIAL.md).
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT), at your option. This covers the code, the specification
+([SPEC.md](SPEC.md)) and the conformance suite.
+
+Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion
+in deDUP by you, as defined in the Apache-2.0 license, shall be dual licensed as above,
+without any additional terms or conditions.
