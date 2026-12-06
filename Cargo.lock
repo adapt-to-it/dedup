@@ -141,7 +141,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "dedup"
+name = "dedup-c"
+version = "0.1.0"
+dependencies = [
+ "dedup-format",
+]
+
+[[package]]
+name = "dedup-format"
 version = "0.1.0"
 dependencies = [
  "ahash",
@@ -157,17 +164,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "dedup-c"
-version = "0.1.0"
-dependencies = [
- "dedup",
-]
-
-[[package]]
 name = "dedup-node"
 version = "0.1.0"
 dependencies = [
- "dedup",
+ "dedup-format",
  "napi",
  "napi-build",
  "napi-derive",
@@ -178,7 +178,7 @@ name = "dedup-playground"
 version = "0.1.0"
 dependencies = [
  "brotli",
- "dedup",
+ "dedup-format",
  "flate2",
  "js-sys",
  "rmp-serde",
@@ -191,7 +191,7 @@ dependencies = [
 name = "dedup-python"
 version = "0.1.0"
 dependencies = [
- "dedup",
+ "dedup-format",
  "pyo3",
 ]
 
@@ -199,7 +199,7 @@ dependencies = [
 name = "dedup-wasm"
 version = "0.1.0"
 dependencies = [
- "dedup",
+ "dedup-format",
  "js-sys",
  "wasm-bindgen",
 ]

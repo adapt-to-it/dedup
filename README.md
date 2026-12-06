@@ -189,11 +189,14 @@ dictionary is far ahead (29.3%). Encoding all the records takes 45 ms with deDUP
 
 | language | location | package | install |
 |---|---|---|---|
-| Rust (reference) | [`src/`](src) | — | — |
-| Python ≥ 3.9 | [`bindings/python`](bindings/python) | `dedup-format` | wheel from [Releases](https://github.com/adapt-to-it/dedup/releases) |
-| Node.js ≥ 18 | [`bindings/node`](bindings/node) | `dedup-format` | tarball from Releases |
-| Browser / WebAssembly | [`bindings/wasm`](bindings/wasm) | `dedup-format-wasm` | tarball from Releases |
+| Rust (reference) | [`src/`](src) | `dedup-format` (crate `dedup`) | `cargo add dedup-format` |
+| Python ≥ 3.9 | [`bindings/python`](bindings/python) | `dedup-format` | `pip install dedup-format` |
+| Node.js ≥ 18 | [`bindings/node`](bindings/node) | `dedup-format` | `npm install dedup-format` |
+| Browser / WebAssembly | [`bindings/wasm`](bindings/wasm) | `dedup-format-wasm` | `npm install dedup-format-wasm` |
 | C / C++ | [`bindings/c`](bindings/c) | `dedup.h` + `libdedup_c` | build from source |
+
+Wheels and npm tarballs for each version are also attached to the
+[Releases](https://github.com/adapt-to-it/dedup/releases).
 
 All implementations share one API (`encode`, `decode`, `encode_many`, `decode_many`) and pass
 the same [conformance suite](conformance/README.md): 27 cases, 63 encodings and 38 invalid
