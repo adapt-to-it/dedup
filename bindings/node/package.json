@@ -9,9 +9,9 @@
     "index.d.ts",
     "dedup.*.node",
     "README.md",
-    "LICENSE.md",
-    "NOTICE",
-    "COMMERCIAL.md"
+    "LICENSE-APACHE",
+    "LICENSE-MIT",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=18"
@@ -20,7 +20,7 @@
     "build": "node build.mjs",
     "test": "node build.mjs && node test.mjs"
   },
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/adapt-to-it/dedup.git"

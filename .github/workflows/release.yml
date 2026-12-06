@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: bash
-        run: cp LICENSE.md NOTICE COMMERCIAL.md bindings/python/
+        run: cp LICENSE-APACHE LICENSE-MIT NOTICE bindings/python/
       - uses: PyO3/maturin-action@v1
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
@@ -96,7 +96,7 @@ jobs:
           path: bindings/node
           merge-multiple: true
       - run: |
-          for d in node wasm; do cp LICENSE.md NOTICE COMMERCIAL.md bindings/$d/; done
+          for d in node wasm; do cp LICENSE-APACHE LICENSE-MIT NOTICE bindings/$d/; done
           node bindings/wasm/build.mjs
           mkdir -p dist
           (cd bindings/node && npm pack --pack-destination ../../dist)

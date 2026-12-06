@@ -6,6 +6,6 @@ bindings/node/dedup.*.node
 bindings/node/dedup.node
 bindings/wasm/pkg/
 dist/
-bindings/*/LICENSE.md
-bindings/*/COMMERCIAL.md
+bindings/*/LICENSE-APACHE
+bindings/*/LICENSE-MIT
 bindings/*/NOTICE
