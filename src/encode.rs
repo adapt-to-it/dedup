@@ -188,7 +188,7 @@ impl<'a> Analysis<'a> {
                     self.shape_seq.push(NONE);
                 }
                 for (k, val) in pairs {
-                    let id = self.key_id(k.as_str());
+                    let id = self.key_id(k);
                     self.key_seq.push(id);
                     self.key_stack.push(id);
                     self.scan(val);
@@ -723,7 +723,7 @@ mod tests {
     }
 
     fn map(pairs: Vec<(&str, Value)>) -> Value {
-        Value::Map(pairs.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+        Value::Map(pairs.into_iter().map(|(k, v)| (k.into(), v)).collect())
     }
 
     fn user(rng: &mut Rng, id: i64) -> Value {
@@ -849,7 +849,7 @@ mod tests {
             10 => Value::List((0..rng.below(4)).map(|_| random_value(rng, depth + 1)).collect()),
             _ => Value::Map(
                 (0..rng.below(4))
-                    .map(|_| (rng.pick(KEYS).to_string(), random_value(rng, depth + 1)))
+                    .map(|_| (rng.pick(KEYS).into(), random_value(rng, depth + 1)))
                     .collect(),
             ),
         }
@@ -897,7 +897,7 @@ mod tests {
         let legend_len = |bytes: &[u8]| crate::wire::Reader::new(&bytes[6..]).varint().unwrap();
         let plain = EncodeOptions { value_refs: false, tokens: false, ..EncodeOptions::default() };
         let l4 = EncodeOptions { entropy: true, block_roots: 1, legend_copy_every: 1, ..plain.clone() };
-        let row = |k: i64| Value::Map((0..200).map(|i| (format!("measurement_channel_{i}"), Value::Int(i * k))).collect());
+        let row = |k: i64| Value::Map((0..200).map(|i| (format!("measurement_channel_{i}").into(), Value::Int(i * k))).collect());
         let wide = vec![row(1), row(2), row(3)];
         let bytes = encode(&wide, &l4);
         let (n4, n) = (legend_len(&bytes), legend_len(&encode(&wide, &plain)));

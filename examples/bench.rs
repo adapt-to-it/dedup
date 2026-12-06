@@ -223,7 +223,7 @@ pub fn to_dedup(v: &Json) -> Value {
             None => Value::Str(s.clone()),
         },
         Json::Array(xs) => Value::List(xs.iter().map(to_dedup).collect()),
-        Json::Object(m) => Value::Map(m.iter().map(|(k, x)| (k.clone(), to_dedup(x))).collect()),
+        Json::Object(m) => Value::Map(m.iter().map(|(k, x)| (k.as_str().into(), to_dedup(x))).collect()),
     }
 }
 

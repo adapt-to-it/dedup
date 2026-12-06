@@ -48,10 +48,10 @@ fn extras() -> Vec<EncodeOptions> {
 
 fn record(i: i64) -> Value {
     Value::Map(vec![
-        ("id".to_string(), Value::Int(i)),
-        ("name".to_string(), Value::Str(format!("user{}", i % 7))),
-        ("active".to_string(), Value::Bool(i % 2 == 0)),
-        ("score".to_string(), Value::Float(i as f64 / 4.0)),
+        ("id".into(), Value::Int(i)),
+        ("name".into(), Value::Str(format!("user{}", i % 7))),
+        ("active".into(), Value::Bool(i % 2 == 0)),
+        ("score".into(), Value::Float(i as f64 / 4.0)),
     ])
 }
 
@@ -61,7 +61,7 @@ fn nested() -> Value {
         v = if i % 2 == 0 {
             Value::List(vec![v, Value::Null])
         } else {
-            Value::Map(vec![("k".to_string(), v)])
+            Value::Map(vec![("k".into(), v)])
         };
     }
     v
@@ -138,9 +138,9 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
         (
             "key-order",
             vec![Value::Map(vec![
-                ("z".to_string(), Value::Int(1)),
-                ("a".to_string(), Value::Int(2)),
-                ("m".to_string(), Value::Int(3)),
+                ("z".into(), Value::Int(1)),
+                ("a".into(), Value::Int(2)),
+                ("m".into(), Value::Int(3)),
             ])],
         ),
         ("repeated-records", vec![Value::List((0..100i64).map(record).collect())]),
@@ -194,7 +194,7 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
                 Value::Str("two".to_string()),
                 Value::Bool(true),
                 Value::Float(2.5),
-                Value::Map(vec![("five".to_string(), Value::List(vec![Value::Null]))]),
+                Value::Map(vec![("five".into(), Value::List(vec![Value::Null]))]),
             ],
         ),
     ]
@@ -221,7 +221,7 @@ fn to_json(v: &Value) -> Json {
         Value::List(xs) => json!(["list", xs.iter().map(to_json).collect::<Vec<Json>>()]),
         Value::Map(kv) => json!([
             "map",
-            kv.iter().map(|(k, x)| json!([k, to_json(x)])).collect::<Vec<Json>>()
+            kv.iter().map(|(k, x)| json!([&**k, to_json(x)])).collect::<Vec<Json>>()
         ]),
         Value::Date(Date::Timestamp(us)) => json!(["ts", us.to_string()]),
         Value::Date(Date::TimestampTz { micros, offset_min }) => {
@@ -229,7 +229,10 @@ fn to_json(v: &Value) -> Json {
         }
         Value::Date(Date::Day(d)) => json!(["day", d]),
         Value::Date(Date::Time(us)) => json!(["time", us.to_string()]),
-        Value::Decimal(d) => json!(["dec", d.mantissa.to_string(), d.scale]),
+        Value::Decimal(d) => {
+            let (mantissa, scale) = (d.mantissa, d.scale);
+            json!(["dec", mantissa.to_string(), scale])
+        }
     }
 }
 
@@ -319,7 +322,7 @@ fn invalid_list(cases: &[Case]) -> Vec<(String, Vec<u8>)> {
     let null = &cases.iter().find(|c| c.name == "null").expect("null").encs[0].bytes;
     let mut bad_magic = null.clone();
     bad_magic[0] = b'X';
-    let fixed = [("null/bad-magic".to_string(), bad_magic), ("empty".to_string(), Vec::new())];
+    let fixed = [("null/bad-magic".into(), bad_magic), ("empty".into(), Vec::new())];
     for (label, bytes) in fixed {
         assert!(decode(&bytes).is_err(), "{label} must be rejected");
         out.push((label, bytes));

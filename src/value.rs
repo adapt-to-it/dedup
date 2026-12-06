@@ -1,4 +1,9 @@
 //! Shared types and constants of the format (SPEC.md §2, §4, §6).
+use std::sync::Arc;
+
+/// Key of a `Map`: shared text. The decoder creates each legend key once and every
+/// occurrence clones the pointer; build one with `"name".into()`.
+pub type Key = Arc<str>;
 
 /// Data model (SPEC §2). `Map` preserves key order.
 #[derive(Debug, Clone, PartialEq)]
@@ -10,7 +15,7 @@ pub enum Value {
     Str(String),
     Bytes(Vec<u8>),
     List(Vec<Value>),
-    Map(Vec<(String, Value)>),
+    Map(Vec<(Key, Value)>),
     Date(Date),
     Decimal(Decimal),
 }
@@ -29,7 +34,10 @@ pub enum Date {
 }
 
 /// SPEC §6.5: value = mantissa × 10^(−scale).
+/// Packed to alignment 8 so that `Value` takes 32 bytes instead of 48: the fields are read
+/// and written as usual, but borrowing `mantissa` needs a copy first (`{ d.mantissa }`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(packed(8))]
 pub struct Decimal {
     pub mantissa: i128,
     pub scale: u32,
@@ -38,7 +46,7 @@ pub struct Decimal {
 /// Legend (global or Δ), SPEC §5. Shape indices point into the keys.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Legend {
-    pub keys: Vec<String>,
+    pub keys: Vec<Key>,
     pub shapes: Vec<Vec<u32>>,
     pub values: Vec<Value>,
     pub tokens: Vec<Vec<u8>>,
@@ -95,3 +103,15 @@ pub const T_DEC: u8 = 0xC;
 
 /// Parameter 15 in the low 4 bits: a varint follows.
 pub const PARAM_EXT: u8 = 15;
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use super::*;
+
+    /// The decoder allocates one `Value` per node and one pair per field: their size is a cost.
+    #[test]
+    fn value_and_pair_stay_compact() {
+        assert_eq!(std::mem::size_of::<Value>(), 32);
+        assert_eq!(std::mem::size_of::<(Key, Value)>(), 48);
+    }
+}

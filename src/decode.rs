@@ -1,6 +1,6 @@
 //! Decoder (SPEC §4–§8).
 use crate::value::{
-    Date, Decimal, Error, Legend, Value, B_DELTA, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX,
+    Date, Decimal, Error, Key, Legend, Value, B_DELTA, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX,
     F_LEGEND_PACKED, F_RESERVED,
     MAGIC, T_BYTES, T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE,
     T_STR, T_TSTR, T_UINT, VERSION,
@@ -199,10 +199,9 @@ pub(crate) struct Scope<'a> {
 }
 
 impl Scope<'_> {
-    pub(crate) fn get_key(&self, i: u64) -> Result<&str, Error> {
-        pick(self.g.keys.as_slice(), self.d.keys.as_slice(), i)
-            .map(String::as_str)
-            .ok_or(Error::BadIndex)
+    /// Key `i` of the legend: cloning it shares the text.
+    pub(crate) fn get_key(&self, i: u64) -> Result<&Key, Error> {
+        pick(self.g.keys.as_slice(), self.d.keys.as_slice(), i).ok_or(Error::BadIndex)
     }
     pub(crate) fn get_shape(&self, i: u64) -> Result<&[u32], Error> {
         pick(self.g.shapes.as_slice(), self.d.shapes.as_slice(), i)
@@ -255,7 +254,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
             let mut pairs = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
                 let k = r.varint()?;
-                let key = s.get_key(k)?.to_owned();
+                let key = s.get_key(k)?.clone();
                 pairs.push((key, value_at(r, s, depth + 1)?));
             }
             Ok(Value::Map(pairs))
@@ -265,7 +264,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
             let shape = s.get_shape(i)?;
             let mut pairs = Vec::with_capacity(shape.len());
             for &k in shape {
-                let key = s.get_key(k as u64)?.to_owned();
+                let key = s.get_key(k as u64)?.clone();
                 pairs.push((key, value_at(r, s, depth + 1)?));
             }
             Ok(Value::Map(pairs))
@@ -436,7 +435,7 @@ fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Res
     for _ in 0..nk {
         let n = r.varint()?;
         let b = take64(text.as_deref_mut().unwrap_or(r), n)?;
-        keys.push(String::from_utf8(b.to_vec()).map_err(|_| Error::BadUtf8)?);
+        keys.push(Key::from(std::str::from_utf8(b).map_err(|_| Error::BadUtf8)?));
     }
     let ns = r.varint()?;
     let mut shapes = Vec::with_capacity(cap(ns, r));

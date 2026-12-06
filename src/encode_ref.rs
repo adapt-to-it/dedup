@@ -187,11 +187,11 @@ fn scan<'a>(v: &'a Value, st: &mut Stats<'a>, with_shapes: bool) {
         Value::Map(pairs) => {
             for (k, val) in pairs {
                 let next = st.keys.len();
-                st.keys.entry(k.as_str()).or_insert((0, next)).0 += 1;
+                st.keys.entry(&**k).or_insert((0, next)).0 += 1;
                 scan(val, st, with_shapes);
             }
             if with_shapes {
-                let ks: Vec<&'a str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+                let ks: Vec<&'a str> = pairs.iter().map(|(k, _)| &**k).collect();
                 let next = st.shapes.len();
                 st.shapes.entry(ks).or_insert((0, next)).0 += 1;
             }
@@ -250,7 +250,7 @@ fn put_value(out: &mut Vec<u8>, v: &Value, e: &Enc<'_>) {
             }
         }
         Value::Map(pairs) => {
-            let keys: Vec<&str> = pairs.iter().map(|(k, _)| k.as_str()).collect();
+            let keys: Vec<&str> = pairs.iter().map(|(k, _)| &**k).collect();
             if let Some(&id) = e.shape_ids.get(&keys) {
                 put_tag(out, T_SHAPE, u64::from(id));
                 for (_, val) in pairs {
@@ -259,7 +259,7 @@ fn put_value(out: &mut Vec<u8>, v: &Value, e: &Enc<'_>) {
             } else {
                 put_tag(out, T_MAP, pairs.len() as u64);
                 for (k, val) in pairs {
-                    put_varint(out, u64::from(e.key_ids[k.as_str()]));
+                    put_varint(out, u64::from(e.key_ids[&**k]));
                     put_value(out, val, e);
                 }
             }

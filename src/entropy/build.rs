@@ -192,7 +192,7 @@ impl Walker<'_, UnpackSink> {
                 let mut pairs = Vec::with_capacity(self.cap(stream, n));
                 for _ in 0..n {
                     let k = self.varint(stream, false)?;
-                    let key = scope.get_key(k)?.to_owned();
+                    let key = scope.get_key(k)?.clone();
                     pairs.push((key, self.build(stream, depth + 1, scope, false)?));
                 }
                 Ok(Value::Map(pairs))
@@ -208,7 +208,7 @@ impl Walker<'_, UnpackSink> {
                 for i in 0..self.shape_lens[s] {
                     let col = self.column(s, i);
                     let k = *shape.get(i).ok_or(Error::BadIndex)?;
-                    let key = scope.get_key(k as u64)?.to_owned();
+                    let key = scope.get_key(k as u64)?.clone();
                     pairs.push((key, self.build(col, depth + 1, scope, false)?));
                 }
                 Ok(Value::Map(pairs))

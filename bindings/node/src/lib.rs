@@ -103,7 +103,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
             }
             let key = key.coerce_to_string()?.into_utf8()?.into_owned()?;
             let val = to_value(env, pair.get_element::<JsUnknown>(1)?)?;
-            out.push((key, val));
+            out.push((key.into(), val));
         }
         return Ok(Value::Map(out));
     }
@@ -155,7 +155,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
     }
     let mut out = Vec::with_capacity(fields.len());
     for (k, val) in fields {
-        out.push((k, to_value(env, val)?));
+        out.push((k.into(), to_value(env, val)?));
     }
     Ok(Value::Map(out))
 }
