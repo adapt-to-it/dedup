@@ -43,7 +43,7 @@ jobs:
       - if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: playground/www
+          path: playground/dist
 
   deploy:
     needs: build
