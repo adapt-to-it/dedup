@@ -1,7 +1,7 @@
 import init, { Doc, formats } from "./pkg/dedup_playground.js";
 
 const LABELS = {
-  json: "JSON",
+  json: "JSON (serde_json)",
   msgpack: "MessagePack",
   "json+gzip-6": "JSON+gzip-6",
   "json+brotli-11": "JSON+Brotli-11",
@@ -220,6 +220,8 @@ try {
   await init();
   setBusy(false);
   setStatus("");
+  // Start with a comparison on the first sample, so the page shows results on arrival.
+  if (!textarea.value) sampleButtons[0].click();
 } catch (e) {
   setStatus(`Could not load the WebAssembly module: ${errorText(e)}`);
 }
