@@ -31,6 +31,9 @@ const MAX_DIST: usize = 1 << 24;
 /// Positions indexed inside a match, at most.
 const MAX_INSERT: usize = 64;
 
+/// Spare bytes `read_body` needs past a stream's end: its copies go 16 bytes at a time.
+pub const SLACK: usize = 16;
+
 /// Candidate match: length, code C and score (length − length of C's varint).
 #[derive(Clone, Copy)]
 struct Cand {
@@ -266,7 +269,7 @@ impl Default for LzEncoder {
 /// Distances may reach back into `hist` (the block's previous streams).
 pub fn read_body(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error> {
     let start = hist.len();
-    hist.reserve(len);
+    hist.reserve(len + SLACK);
     let res = read_seqs(r, len, hist);
     if res.is_err() {
         hist.truncate(start);
@@ -284,38 +287,57 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
     let n_extra = usize::try_from(r.varint()?).map_err(|_| Error::BadBlock)?;
     let mut bits = BitReader { buf: r.take(n_extra)?, pos: 0 };
     let (mut lr, mut mr, mut cr) = (codes_of(&lit_lens), codes_of(&match_lens), codes_of(&codes));
-    let mut lit_pos = 0;
     let mut rep = REP_INIT;
     let start = hist.len();
+    // Literals and matches are written through a raw pointer, 16 bytes at a time: a copy may
+    // overshoot the bytes it owes by up to 15, hence the slack.
+    assert!(hist.capacity() - start >= len + SLACK);
+    let base = hist.as_mut_ptr();
+    let (mut out, mut lit_pos) = (start, 0);
     for _ in 0..nseq {
         let lit_n = to_usize(read_code(&mut lr, &mut bits)?)?;
         let match_n = to_usize(read_code(&mut mr, &mut bits)?)?;
         let code = read_code(&mut cr, &mut bits)?;
         let m_len = match_n.checked_add(MIN_MATCH).ok_or(Error::BadBlock)?;
-        let produced = hist.len() - start;
-        if lit_n > lits.len() - lit_pos
-            || lit_n > len - produced
-            || m_len > len - produced - lit_n
-        {
+        let produced = out - start;
+        if lit_n > lits.len() - lit_pos || lit_n > len - produced || m_len > len - produced - lit_n {
             return Err(Error::BadBlock);
         }
-        hist.extend_from_slice(&lits[lit_pos..lit_pos + lit_n]);
+        // SAFETY: `lits` has `lit_n` bytes at `lit_pos` (checked above), and 16 when the short
+        // form is taken. The write ends at most at out + 16 ≤ start + len + SLACK ≤ capacity.
+        // `lits` is its own allocation: no overlap with `hist`.
+        unsafe {
+            let n = if lit_n <= 16 && lits.len() - lit_pos >= 16 { 16 } else { lit_n };
+            std::ptr::copy_nonoverlapping(lits.as_ptr().add(lit_pos), base.add(out), n);
+        }
         lit_pos += lit_n;
+        out += lit_n;
         let d = rep_update(&mut rep, code);
-        if d > hist.len() {
+        if d == 0 || d > out {
             return Err(Error::BadBlock);
         }
-        let from = hist.len() - d;
-        if d >= m_len {
-            hist.extend_from_within(from..from + m_len);
-        } else {
-            for i in 0..m_len {
-                let b = hist[from + i];
-                hist.push(b);
+        let from = out - d;
+        // SAFETY: out + m_len ≤ start + len, so the last block ends before start + len + SLACK.
+        // With d ≥ 16 a block reads only bytes below `out + i`, all written already, and does not
+        // overlap its destination; shorter distances are copied one byte at a time, in order.
+        unsafe {
+            if d >= 16 {
+                let mut i = 0;
+                while i < m_len {
+                    std::ptr::copy_nonoverlapping(base.add(from + i), base.add(out + i), 16);
+                    i += 16;
+                }
+            } else {
+                for i in 0..m_len {
+                    *base.add(out + i) = *base.add(from + i);
+                }
             }
         }
+        out += m_len;
     }
-    if lits.len() - lit_pos != len - (hist.len() - start) {
+    // SAFETY: every byte in start..out was written above, and out ≤ start + len ≤ capacity.
+    unsafe { hist.set_len(out) };
+    if lits.len() - lit_pos != len - (out - start) {
         return Err(Error::BadBlock);
     }
     if lr.next().is_some() || mr.next().is_some() || cr.next().is_some() || !bits.at_end() {
@@ -417,7 +439,15 @@ struct BitReader<'a> {
 }
 
 impl BitReader<'_> {
+    #[inline]
     fn read(&mut self, n: u32) -> Result<u64, Error> {
+        // one unaligned 64-bit load: after the shift at least 57 bits are valid
+        let (byte, shift) = (self.pos / 8, self.pos % 8);
+        if n <= 56 && byte + 8 <= self.buf.len() {
+            let w = u64::from_le_bytes(self.buf[byte..byte + 8].try_into().unwrap());
+            self.pos += n as usize;
+            return Ok((w >> shift) & ((1u64 << n) - 1));
+        }
         let (mut v, mut got) = (0u64, 0u32);
         while got < n {
             let byte = *self.buf.get(self.pos / 8).ok_or(Error::BadBlock)? as u64;

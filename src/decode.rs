@@ -15,8 +15,11 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     let mut body = Reader { buf: &bytes[..end], pos: start };
     let mut out = Vec::new();
     while body.remaining() > 0 {
-        let vals = block(&mut body, &mut global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)?;
+        let (vals, copy) = block(&mut body, &global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)?;
         out.extend(vals);
+        if let Some(legend) = copy {
+            global = legend;
+        }
     }
     Ok(out)
 }
@@ -24,7 +27,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
 /// Root values of block `block` only (0-based), via the index and trailer.
 /// `Err(Error::BadBlock)` if the message has no index or `block` is out of range.
 pub fn decode_block(bytes: &[u8], block_no: usize) -> Result<Vec<Value>, Error> {
-    let (flags, mut global, start) = header(bytes)?;
+    let (flags, global, start) = header(bytes)?;
     if flags & F_INDEX == 0 {
         return Err(Error::BadBlock);
     }
@@ -38,7 +41,58 @@ pub fn decode_block(bytes: &[u8], block_no: usize) -> Result<Vec<Value>, Error> 
     }
     let crc = flags & F_CRC != 0;
     let mut body = Reader { buf: &bytes[..index_at], pos: offset };
-    block(&mut body, &mut global, crc, flags & F_ENTROPY != 0).map_err(bad_eof)
+    block(&mut body, &global, crc, flags & F_ENTROPY != 0).map(|(vals, _)| vals).map_err(bad_eof)
+}
+
+/// Random access to the blocks of an indexed message: header, global legend and index are
+/// parsed once, so each `block` call pays only for its own block.
+pub struct BlockReader<'a> {
+    bytes: &'a [u8],
+    flags: u8,
+    global: Legend,
+    start: usize,
+    index_at: usize,
+    offsets: Vec<usize>,
+}
+
+impl<'a> BlockReader<'a> {
+    /// `Err(Error::BadBlock)` if the message has no index.
+    pub fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        let (flags, global, start) = header(bytes)?;
+        if flags & F_INDEX == 0 {
+            return Err(Error::BadBlock);
+        }
+        let index_at = index_offset(bytes, start)?;
+        let mut ir = Reader { buf: &bytes[..bytes.len() - 8], pos: index_at };
+        let count = ir.varint().map_err(bad_eof)?;
+        let mut offsets = Vec::with_capacity(cap(count, &ir));
+        for _ in 0..count {
+            let off = ir.varint().map_err(bad_eof)?;
+            ir.varint().map_err(bad_eof)?;
+            offsets.push(usize::try_from(off).map_err(|_| Error::BadBlock)?);
+        }
+        Ok(BlockReader { bytes, flags, global, start, index_at, offsets })
+    }
+
+    /// Number of blocks in the index.
+    pub fn len(&self) -> usize {
+        self.offsets.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.offsets.is_empty()
+    }
+
+    /// Root values of block `block_no` (0-based), as `decode_block`.
+    pub fn block(&self, block_no: usize) -> Result<Vec<Value>, Error> {
+        let offset = *self.offsets.get(block_no).ok_or(Error::BadBlock)?;
+        if offset < self.start || offset >= self.index_at {
+            return Err(Error::BadBlock);
+        }
+        let (crc, ent) = (self.flags & F_CRC != 0, self.flags & F_ENTROPY != 0);
+        let mut body = Reader { buf: &self.bytes[..self.index_at], pos: offset };
+        block(&mut body, &self.global, crc, ent).map(|(vals, _)| vals).map_err(bad_eof)
+    }
 }
 
 /// Header (§4.1) and global legend. Returns flags, legend and the position after the header.
@@ -92,15 +146,17 @@ fn index_entry(bytes: &[u8], at: usize, block: u64) -> Result<Option<u64>, Error
     Ok(Some(found))
 }
 
-/// A block (§7): optional Δlegend, root values, optional CRC.
-/// A copy of the global legend replaces `global` from this block onward.
-fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Vec<Value>, Error> {
+/// A block (§7): optional Δlegend, root values, optional CRC. Also returns the block's copy of
+/// the global legend, if any: it replaces `global` from this block onward.
+fn block(r: &mut Reader, global: &Legend, crc: bool, ent: bool) -> Result<(Vec<Value>, Option<Legend>), Error> {
     let start = r.pos;
     let flags = r.u8()?;
     let packed = flags & B_LEGEND_PACKED != 0;
-    if flags & B_LEGEND_COPY != 0 {
-        *global = legend_field(r, packed)?;
-    }
+    let copy = if flags & B_LEGEND_COPY != 0 {
+        Some(legend_field(r, packed)?)
+    } else {
+        None
+    };
     let delta = if flags & B_DELTA != 0 {
         Some(legend_field(r, packed)?)
     } else {
@@ -118,11 +174,12 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
         }
     }
     let empty = Legend::default();
-    let scope = Scope { g: &*global, d: delta.as_ref().unwrap_or(&empty) };
+    let scope = Scope { g: copy.as_ref().unwrap_or(global), d: delta.as_ref().unwrap_or(&empty) };
     // Level 4 (§7.1): values are built directly from the columns.
     if ent {
         let lens: Vec<usize> = scope.g.shapes.iter().chain(scope.d.shapes.iter()).map(|s| s.len()).collect();
-        return crate::entropy::unpack_values(data, count, &lens, &scope);
+        let vals = crate::entropy::unpack_values(data, count, &lens, &scope)?;
+        return Ok((vals, copy));
     }
     let mut dr = Reader::new(data);
     let mut out = Vec::with_capacity(cap(count, &dr));
@@ -132,7 +189,7 @@ fn block(r: &mut Reader, global: &mut Legend, crc: bool, ent: bool) -> Result<Ve
     if dr.remaining() != 0 {
         return Err(Error::BadBlock);
     }
-    Ok(out)
+    Ok((out, copy))
 }
 
 /// Index space (§5.5): the global legend, then the block's Δlegend.
