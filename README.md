@@ -10,6 +10,10 @@ values are stored once in a legend that travels inside the message; an optional 
 typed columns, LZ matching and Huffman entropy coding. The reference implementation is in
 Rust, with bindings for Python, Node.js, WebAssembly (browser) and C.
 
+**[Try it in the browser](https://adapt-to-it.github.io/dedup/)**: paste a JSON document and
+compare deDUP with JSON, MessagePack, gzip, Brotli and zstd. Everything runs locally in
+WebAssembly; the data never leaves the page.
+
 ## Abstract
 
 Text formats such as JSON spend most of their bytes repeating the same keys, the same object

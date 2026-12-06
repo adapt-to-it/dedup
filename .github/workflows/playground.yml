@@ -1,0 +1,53 @@
+name: Playground
+
+# Builds the browser playground (with zstd: Ubuntu's clang has the WebAssembly target)
+# and publishes it on GitHub Pages.
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "playground/**", "esempi/piccolo.json", "Cargo.toml", ".github/workflows/playground.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-bindgen@0.2.130
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cargo test --release -p dedup-playground --features zstd
+      - name: build for wasm32 with zstd
+        run: |
+          echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
+          echo "AR_wasm32_unknown_unknown=$(ls /usr/bin/llvm-ar* | sort -V | tail -1)" >> "$GITHUB_ENV"
+      - run: node playground/build.mjs --zstd
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: playground/www
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

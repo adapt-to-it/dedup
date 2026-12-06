@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>deDUP playground</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<h1>deDUP playground</h1>
+<p>deDUP is a compact binary format for structured data. <a href="https://github.com/adapt-to-it/dedup">github.com/adapt-to-it/dedup</a></p>
+
+<textarea id="json" rows="10" spellcheck="false" aria-label="JSON document" placeholder="Paste a JSON document here"></textarea>
+
+<div class="controls">
+<button id="compare" type="button" class="primary">Compare</button>
+<label class="file-label">Open a .json file <input id="file" type="file" accept=".json,application/json"></label>
+</div>
+
+<div class="samples">
+<span>Samples:</span>
+<button type="button" class="sample" data-src="samples/piccolo.json">small example</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/twitter.json">twitter.json</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/citm_catalog.json">citm_catalog.json</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/github_events.json">github_events.json</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/apache_builds.json">apache_builds.json</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/canada.json">canada.json</button>
+</div>
+
+<p id="status" role="status" aria-live="polite"></p>
+
+<section id="results" hidden>
+<div class="table-wrap">
+<table>
+<thead>
+<tr>
+<th>Format</th>
+<th>Bytes</th>
+<th>% of JSON</th>
+<th class="bar-cell">Size</th>
+<th>Encode</th>
+<th>Decode</th>
+<th>Verify</th>
+</tr>
+</thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<p class="note">Sizes are the whole document encoded as one message. Times are measured in this browser, in WebAssembly; the data never leaves the page.</p>
+<p><a id="download" href="#" download="data.ddup" hidden>Download the deDUP L4 bytes (data.ddup)</a></p>
+</section>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>

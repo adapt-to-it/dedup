@@ -1,0 +1,25 @@
+[package]
+name = "dedup-playground"
+version = "0.1.0"
+edition = "2021"
+license = "PolyForm-Noncommercial-1.0.0"
+repository = "https://github.com/adapt-to-it/dedup"
+publish = false
+description = "Browser playground: deDUP against JSON, MessagePack and byte compressors"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# zstd is C code: building it for wasm32 needs a clang with the WebAssembly target (CI on Ubuntu).
+zstd = ["dep:zstd"]
+
+[dependencies]
+dedup = { path = ".." }
+js-sys = "0.3.107"
+wasm-bindgen = "0.2.130"
+serde_json = { version = "1", features = ["preserve_order"] }
+rmp-serde = "1"
+flate2 = "1"
+brotli = "8"
+zstd = { version = "0.13", optional = true }
