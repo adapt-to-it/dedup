@@ -247,7 +247,7 @@ With header bit 3 set, the **data** field of every block is in *packed* form; "d
 
 **Tuples.** A list (tag `7`) that is itself an element of a list and has from 2 to 8 elements sends each element to its own stream: with `S` the current stream, the tag of the list stays in `S` and the bytes of element `i` (from `0`), including nested values, go into stream `t(S, i)`. `t(S, i)` takes the next free number when the pair `(S, i)` first appears, like the columns. The other lists keep their elements in the current stream: those with 1 element or more than 8, and those that are a root, the value of a map pair or a field of an object with shape. This separates the coordinates of a list of points, which have different ranges.
 
-Every byte (tag, varint, payload) goes into the current stream at the moment it is read. Whoever unpacks walks the same grammar reading from the current stream, so the columns need no separators. To know the number of fields of a shape the legend is needed (global + the block's Δ).
+Every byte (tag, varint, payload) goes into the current stream at the moment it is read, except for numbers and strings, which follow the rules below. Whoever unpacks walks the same grammar reading from the current stream, so the columns need no separators. To know the number of fields of a shape the legend is needed (global + the block's Δ).
 
 **Numbers: delta and byte planes.** During the walk, in any stream `S`:
 - an **int** (tag `1x`/`2x`) whose value `v` fits in an i64 is written to `S` as the marker `D0`, followed by `zvarint(v − prev_int[S])` (modular i64 subtraction); then `prev_int[S] = v`. Ints outside the i64 range keep their original bytes.
@@ -260,34 +260,50 @@ Every byte (tag, varint, payload) goes into the current stream at the moment it 
 
 Whoever unpacks, having read `D0`/`D1` in `S`, reads the varint from the planes of `S`, reconstructs the value and rewrites the encoding of §6 in minimal form (direct parameter up to 14). For this reason, with level 4, the encoder must use the minimal encoding for ints and `B0` dates. The markers `D0` and `D1` exist only in packed streams: in the data of §6 the type `D` remains reserved.
 
-**Strings: delimited and derived.** In a packed stream a literal string (tag `4x`) has neither tag nor length. For every stream `S`, `str[S]` says whether the last value written to `S` was a literal string; it is false at the start of every block. A *value* is every value of the grammar of §6 (roots, list elements, values of map pairs, fields of objects): parameters and the key indices of a free map are not values.
+**Strings: delimited and derived.** In the packed data of a block a literal string (tag `4x`) has neither tag nor length. A *value* is every value of the grammar of §6 (roots, list elements, values of map pairs, fields of objects): parameters and the key indices of a free map are not values. A value *starts* in the stream that receives its first byte: for a list, a free map or an object that is the stream of its tag, whatever streams its children use. For every stream `S`, `str[S]` says whether the last value started in `S` was a literal string; it is false at the start of every block.
 
 - **Delimited string.** If `str[S]` is false, the marker `D2` goes into `S`; then the bytes of the string and the terminator `FF`. If `str[S]` is true there is no marker: bytes and terminator only.
-- **Derived string.** The marker `FD` goes into `S`, whatever `str[S]`; the *source index* `i`, one byte, goes into the stream `d(S)`; then, in `S`, the bytes before the source, `FF`, the bytes after the source, `FF`. The string is `prefix ‖ recent[i] ‖ suffix` (see below).
-- **Any other value** written to `S` while `str[S]` is true is preceded by the escape `FE`. A string marker (`D2`, `FD`) right after the escape is rejected.
+- **Derived string.** The marker `FD` goes into `S`, whatever `str[S]`; the *source index* `i`, one byte, goes into the stream `d(S)`; then, in `S`, the bytes before the source, `FF`, the bytes after the source, `FF`. The string is `prefix ‖ recent[i] ‖ suffix` (see below); prefix and suffix may be empty.
+- **Any other value** started in `S` while `str[S]` is true is preceded, in `S`, by the escape `FE`. A string marker (`D2`, `FD`) right after the escape is rejected.
 - After a literal string, delimited or derived, `str[S]` is true; after any other value it is false.
 
-A string is valid UTF-8 and so contains none of the bytes `F8`–`FF`: terminator, escape and `FD` cannot be mistaken for its content. Bytes (`6x`), tokenized strings (`5x`) and value references (`Ax`) are other values and keep their encoding. `d(S)` receives the next free number at the first derived string of `S`, like the planes. A tag `4x` in a packed stream is rejected.
+A string is valid UTF-8 and so contains none of the bytes `F8`–`FF`: terminator, escape and `FD` cannot be mistaken for its content. After a string the byte `D2` is content, the first byte of the next string, not a marker. Whoever unpacks takes the bytes up to the next `FF`; a string that is not valid UTF-8, delimited or rebuilt from a derived one, is rejected, and so is a stream that ends before the terminator.
 
-**Recent values.** `recent` is the list of the last 8 recent values of the walk of the block, `recent[0]` being the latest; it is empty at the start of every block. It is updated after each value, in walk order:
+Bytes (`6x`), tokenized strings (`5x`) and value references (`Ax`) are other values and keep their encoding. `d(S)` receives the next free number at the first derived string of `S`, like the planes. A tag `4x` in the packed data of a block is rejected. The packed legend (§5.7) is not walked: its strings keep tag and length.
 
-- a literal string of 4 to 255 bytes, delimited or derived, becomes `recent[0]`;
+**Recent values.** `recent` is the list of the last 8 recent values of the walk of the block, `recent[0]` being the latest; it is empty at the start of every block and is shared by all the streams. It is updated after each value, in walk order:
+
+- a literal string of 4 to 255 bytes becomes `recent[0]`, whether delimited or derived; for a derived string the length is that of the whole rebuilt text, and the string reads `recent` before entering it;
 - an int (tag `1x`/`2x`, whether written with `D0` or with its original bytes) whose decimal text is at least 4 bytes long becomes `recent[0]` as that text: its digits, preceded by `-` if negative;
 - no other value enters the list.
 
-A derived string whose index names a value that is not in the list is rejected. When to write a string as derived is the encoder's choice (not normative): the reference encoder takes the longest recent value of at least 4 bytes contained in the string, and only in the streams where at least half of the strings contain one.
+A derived string whose index names a value that is not in the list is rejected.
 
-Whoever unpacks rewrites every string as a tag `4x` in minimal form. The markers `D2`, `FD`, `FE` and the terminator exist only in packed streams: in the data of §6 the types `D` and `F` remain reserved.
+*Example.* The list `["name-1", "http://x/name-1/", 123456, "123456"]` as the only root. Stream `0` receives:
+
+```
+74                         list of 4
+D2 "name-1" FF             delimited, with marker: the previous value is the list
+FD "http://x/" FF "/" FF   derived from recent[0] = "name-1": prefix, suffix
+FE D0                      escape, then the int marker; its delta goes to the planes
+FD FF FF                   derived from recent[0] = "123456": empty prefix and suffix
+```
+
+`d(0)` is stream `1` and receives the two source indices `00 00`; the three delta planes of the int are streams `2`–`4`.
+
+When to write a string as derived is the encoder's choice (not normative). The reference encoder searches the strings of at least 4 bytes and takes the longest recent value they contain, the most recent among equals, at its first occurrence. A stream uses the result for the first 4 strings it searches and then only while at least half of the strings searched so far contained a recent value; it stops searching when fewer than 1 in 8 did, out of at least 32.
+
+Whoever unpacks rewrites every string as a tag `4x` in minimal form (direct length up to 14): with level 4 the encoder must use the minimal encoding for the length of literal strings, as for ints. The markers `D2`, `FD`, `FE` and the terminator exist only in packed streams: in the data of §6 the types `D` and `F` remain reserved.
 
 **Encoder choices with level 4 (not normative).** With level 4 the encoder uses neither value references nor tokens: the columns and the LZ with shared history find the same repetitions, and references would break them up. The format does not change: a decoder also accepts messages with references and tokens together with level 4.
 
-**Decoder limits.** A decoder rejects a block in which the sum of the original lengths of the streams exceeds 2²⁸ bytes, and nesting beyond 512 levels (`list`, `map`, objects with shape). It also rejects a mode-3 sub-stream (literals, lengths, codes) longer than the stream that contains it. A conforming encoder splits at root boundaries the blocks that would exceed the limit; a single root beyond the limit cannot be encoded at level 4.
+**Decoder limits.** A decoder rejects a block in which the sum of the original lengths of the streams exceeds 2²⁸ bytes, and nesting beyond 512 levels (`list`, `map`, objects with shape). It also rejects a mode-3 sub-stream (literals, lengths, codes) longer than the stream that contains it. A conforming encoder splits at root boundaries the blocks that would exceed the limit; a single root beyond the limit cannot be encoded at level 4. A derived string yields at most 255 bytes more than it takes from the streams, because a recent value is at most 255 bytes long.
 
 **Packed format.**
 
 | Field | Content |
 |---|---|
-| header | varint `L·2 + u`: `L` = logical streams (columns and planes of §7.1), `u` = 1 if some are merged |
+| header | varint `L·2 + u`: `L` = logical streams of §7.1 (stream `0`, columns, tuple streams, planes, offset and source-index streams), `u` = 1 if some are merged |
 | merge map | only if `u = 1`: `⌈L/8⌉` bytes, bit `i` (bit `i mod 8` of byte `i div 8`) = 1 if logical stream `i` is merged; at least one bit set, bits beyond `L` are 0 |
 | for each physical stream | original length (varint) · mode (1 byte) · body |
 
@@ -402,3 +418,5 @@ Guaranteed baseline: **SSE2** (x86-64) and **NEON** (ARMv8).
 |---|---|---|
 | Canonical encoding | v1 | requires standardizing the whole encoder algorithm |
 | Token selection algorithm | encoder, not normative | prototype: natural boundaries + common prefix between sorted strings; learned BPE as a future option |
+| Level 4: per-column dictionary of repeated strings | future version | measured on the corpus: smaller on few documents, larger on others; needs a per-column choice by the encoder |
+| Level 4: literals coded by context | future version | estimated gain of a few percent on string-heavy documents; four Huffman tables per stream and a slower decoder |
