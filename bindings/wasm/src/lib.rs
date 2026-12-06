@@ -81,7 +81,7 @@ fn to_value(v: &JsValue) -> Result<Value, JsValue> {
         let mut out = Vec::new();
         for (k, val) in pairs {
             let key = k.as_string().ok_or_else(|| err("Map key is not a string"))?;
-            out.push((key, to_value(&val)?));
+            out.push((key.into(), to_value(&val)?));
         }
         return Ok(Value::Map(out));
     }
@@ -120,7 +120,7 @@ fn to_value(v: &JsValue) -> Result<Value, JsValue> {
         }
         let mut out = Vec::new();
         for (k, val) in &fields {
-            out.push((k.clone(), to_value(val)?));
+            out.push((k.as_str().into(), to_value(val)?));
         }
         return Ok(Value::Map(out));
     }
@@ -184,7 +184,7 @@ fn to_js(v: &Value) -> Result<JsValue, JsValue> {
         },
         Value::Decimal(d) => {
             let obj = Object::new();
-            put(&obj, "mantissa", &big(&d.mantissa.to_string())?)?;
+            put(&obj, "mantissa", &big(&{ d.mantissa }.to_string())?)?;
             put(&obj, "scale", &JsValue::from_f64(d.scale as f64))?;
             JsValue::from(obj)
         }

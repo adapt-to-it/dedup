@@ -10,7 +10,7 @@ pub mod entropy;
 
 pub use decode::{decode, decode_block, BlockReader};
 pub use encode::{encode, EncodeOptions};
-pub use value::{Date, Decimal, Error, Legend, Value};
+pub use value::{Date, Decimal, Error, Key, Legend, Value};
 #[cfg(test)]
 pub(crate) mod encode_ref;
 #[cfg(test)]

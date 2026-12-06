@@ -2,7 +2,7 @@
 use dedup::{decode, decode_block, Date, Decimal, Error, Value};
 
 fn s(x: &str) -> Value { Value::Str(x.into()) }
-fn map(p: &[(&str, Value)]) -> Value { Value::Map(p.iter().map(|(k, v)| (k.to_string(), v.clone())).collect()) }
+fn map(p: &[(&str, Value)]) -> Value { Value::Map(p.iter().map(|(k, v)| ((*k).into(), v.clone())).collect()) }
 
 /// SPEC §9: two records with shape F0 and reference V0.
 fn example() -> Vec<u8> {

@@ -44,7 +44,7 @@ fn parse(j: &Json) -> Value {
             a[1].as_array()
                 .expect("map")
                 .iter()
-                .map(|p| (text(&p[0]).to_string(), parse(&p[1])))
+                .map(|p| (text(&p[0]).into(), parse(&p[1])))
                 .collect(),
         ),
         "ts" => Value::Date(Date::Timestamp(text(&a[1]).parse().expect("ts"))),

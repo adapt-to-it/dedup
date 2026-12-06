@@ -106,15 +106,16 @@ parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_
 
 | format | encode ms | decode ms |
 |---|--:|--:|
-| JSON | 20.7 | 65.0 |
-| MessagePack | 11.9 | 53.7 |
-| JSON+gzip | 439.9 | 123.5 |
-| JSON+zstd | 85.3 | 86.4 |
-| deDUP L4 | 166.7 | 54.3 |
+| JSON | 19.9 | 65.3 |
+| MessagePack | 9.9 | 51.6 |
+| JSON+gzip | 432.4 | 119.5 |
+| JSON+zstd | 82.7 | 81.6 |
+| deDUP L4 | 162.0 | 46.2 |
 
-Decoding deDUP L4 is about 1.2× faster than parsing uncompressed JSON, and on par with
-MessagePack, while transferring less than a quarter of the bytes. Encoding is about 2.6× faster than
-JSON+gzip and about 2× slower than JSON+zstd at level 3.
+Decoding deDUP L4 is about 1.4× faster than parsing uncompressed JSON and about 10% faster than
+MessagePack in aggregate (faster on 9 of the 14 documents), while transferring less than a quarter
+of the bytes. Encoding is about 2.7× faster than JSON+gzip and about 2× slower than JSON+zstd at
+level 3.
 
 ## 4. Limitations
 
@@ -149,7 +150,7 @@ JSON+gzip and about 2× slower than JSON+zstd at level 3.
 | C / C++ | [`bindings/c`](bindings/c) | `dedup.h` + `libdedup_c` | build from source |
 
 All implementations share one API (`encode`, `decode`, `encode_many`, `decode_many`) and pass
-the same [conformance suite](conformance/README.md): 23 cases, 55 encodings and 38 invalid
+the same [conformance suite](conformance/README.md): 27 cases, 63 encodings and 38 invalid
 messages that must be rejected.
 
 ```python

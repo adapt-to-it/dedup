@@ -75,7 +75,7 @@ fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>) -> PyResult<Value> {
             if !k.is_instance_of::<PyString>() {
                 return Err(PyTypeError::new_err("dict keys must be str"));
             }
-            entries.push((k.extract::<String>()?, to_value(&v, cx)?));
+            entries.push((k.extract::<String>()?.into(), to_value(&v, cx)?));
         }
         Ok(Value::Map(entries))
     } else if obj.is_instance(&cx.datetime)? {
@@ -186,14 +186,15 @@ fn to_py<'py>(py: Python<'py>, v: &Value, cx: &Ctx<'py>) -> PyResult<Bound<'py, 
         Value::Map(entries) => {
             let dict = PyDict::new(py);
             for (k, x) in entries {
-                dict.set_item(k.as_str(), to_py(py, x, cx)?)?;
+                dict.set_item(&**k, to_py(py, x, cx)?)?;
             }
             Ok(dict.into_any())
         }
         Value::Date(d) => date_py(d, cx),
-        Value::Decimal(d) => cx
-            .decimal
-            .call1((format!("{}E-{}", d.mantissa, d.scale),)),
+        Value::Decimal(d) => {
+            let (mantissa, scale) = (d.mantissa, d.scale);
+            cx.decimal.call1((format!("{mantissa}E-{scale}"),))
+        }
     }
 }
 

@@ -50,7 +50,7 @@ pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
 enum Frame {
     List(Vec<Value>),
     /// Completed pairs and the key awaiting its value.
-    Map(Vec<(String, Value)>, Option<String>),
+    Map(Vec<(dedup::Key, Value)>, Option<String>),
 }
 
 pub struct DdWriter {
@@ -73,7 +73,7 @@ impl DdWriter {
             None => self.roots.push(v),
             Some(Frame::List(items)) => items.push(v),
             Some(Frame::Map(pairs, key)) => match key.take() {
-                Some(k) => pairs.push((k, v)),
+                Some(k) => pairs.push((k.into(), v)),
                 None => return DD_ERR_STATE,
             },
         }
