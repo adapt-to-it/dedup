@@ -8,9 +8,9 @@ use ahash::AHashMap;
 
 use crate::tokens::{build_vocab, Part, Vocab};
 use crate::value::{
-    Date, Value, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX, F_LEGEND_PACKED, F_SHAPES,
+    Date, Value, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX, F_LEGEND_PACKED, F_PLAIN, F_SHAPES,
     F_TOKENS, F_VALUES, MAGIC, T_BYTES,
-    T_CONST, T_DATE, T_DEC, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
+    T_CONST, T_DATE, T_DEC, T_KMAP, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
     T_UINT, VERSION,
 };
 use crate::wire::{put_tag, put_varint, put_zvarint, tag_len, varint_len};
@@ -36,11 +36,14 @@ pub struct EncodeOptions {
     pub legend_copy_every: usize,
     /// Level 4: block data in columns with Huffman (§7.1).
     pub entropy: bool,
+    /// With level 4 and a single block without index or CRC, a small message with little
+    /// repetition is written without legend, keys in full (SPEC §4.2, rule of §10).
+    pub plain: bool,
 }
 
 impl Default for EncodeOptions {
     fn default() -> Self {
-        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0, entropy: false }
+        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0, entropy: false, plain: true }
     }
 }
 
@@ -229,6 +232,11 @@ struct Enc {
 }
 
 pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
+    if opts.plain && opts.entropy && opts.block_roots == 0 && !opts.index && !opts.crc {
+        if let Some(out) = encode_plain(roots, PLAIN_BODY, PLAIN_SHAPE_REP, PLAIN_NUMS) {
+            return out;
+        }
+    }
     // With level 4, references and tokens are not needed: columns and LZ with shared history
     // find the same repetitions, and references would break them up. Measured on the
     // simdjson corpus: same sizes (random +1 point) and writing up to 4 times faster.
@@ -238,6 +246,89 @@ pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     encode_once(roots, opts)
 }
 
+
+/// Limits of the message without legend (SPEC §10, not normative). Measured on messages cut from
+/// the simdjson corpus: within them it is smaller than level 4 and faster to write and to read;
+/// with more repeated shapes or more numbers the columns of level 4 win.
+const PLAIN_BODY: usize = 8000;
+const PLAIN_SHAPE_REP: usize = 2;
+const PLAIN_NUMS: usize = 16;
+
+/// Writer of the body of a message without legend. Writing it is the forward estimate: it stops
+/// as soon as a limit is passed.
+struct Plain {
+    out: Vec<u8>,
+    body_max: usize,
+    rep_max: usize,
+    nums_max: usize,
+    nums: usize,
+    /// occurrences of each non-empty key sequence, by hash
+    shapes: AHashMap<u64, usize>,
+}
+
+impl Plain {
+    /// A value with no legend references: maps carry their keys in full (`T_KMAP`).
+    /// `false` once a limit is passed.
+    fn put(&mut self, v: &Value) -> bool {
+        match v {
+            Value::List(items) => {
+                put_tag(&mut self.out, T_LIST, items.len() as u64);
+                self.out.len() <= self.body_max && items.iter().all(|x| self.put(x))
+            }
+            Value::Map(pairs) => {
+                if !pairs.is_empty() {
+                    // FNV-1a over the keys: fixed, so the choice does not depend on the process
+                    let mut h = 0xcbf29ce484222325u64;
+                    for (k, _) in pairs {
+                        for &b in k.as_bytes().iter().chain(&[0xff]) {
+                            h = (h ^ b as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                    let n = self.shapes.entry(h).or_default();
+                    *n += 1;
+                    if *n > self.rep_max {
+                        return false;
+                    }
+                }
+                put_tag(&mut self.out, T_KMAP, pairs.len() as u64);
+                self.out.len() <= self.body_max
+                    && pairs.iter().all(|(k, x)| {
+                        put_varint(&mut self.out, k.len() as u64);
+                        self.out.extend_from_slice(k.as_bytes());
+                        self.put(x)
+                    })
+            }
+            _ => {
+                if matches!(v, Value::Int(_) | Value::Float(_)) {
+                    self.nums += 1;
+                    if self.nums > self.nums_max {
+                        return false;
+                    }
+                }
+                put_scalar(&mut self.out, v);
+                self.out.len() <= self.body_max
+            }
+        }
+    }
+}
+
+/// The message without legend, or `None` if the body exceeds `body_max` bytes, a key sequence
+/// occurs more than `rep_max` times or there are more than `nums_max` ints and floats.
+fn encode_plain(roots: &[Value], body_max: usize, rep_max: usize, nums_max: usize) -> Option<Vec<u8>> {
+    let mut p = Plain { out: Vec::new(), body_max, rep_max, nums_max, nums: 0, shapes: AHashMap::default() };
+    roots.iter().all(|root| p.put(root)).then(|| plain_message(&p.out))
+}
+
+/// Header with `F_PLAIN` and `body` as its single stream (SPEC §4.2).
+fn plain_message(body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(body.len() + 8);
+    out.extend_from_slice(&MAGIC);
+    out.push(VERSION);
+    out.push(F_PLAIN);
+    let mut lz = crate::lz::LzEncoder::with_size(body.len());
+    crate::huffman::put_stream(&mut out, body, &mut lz);
+    out
+}
 
 fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     // Without references or tokens the scalars are not needed: they are written directly.
@@ -676,9 +767,9 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::{encode, EncodeOptions};
+    use super::{encode, encode_plain, plain_message, put_tag, EncodeOptions, PLAIN_BODY};
     use crate::encode_ref;
-    use crate::value::{Date, Decimal, Value};
+    use crate::value::{Date, Decimal, Value, F_ENTROPY, F_PLAIN, T_KMAP, T_MAP, T_REF, T_SHAPE, T_TSTR};
 
     /// Fixed-seed PRNG (xorshift64*), dependency-free.
     struct Rng(u64);
@@ -873,6 +964,99 @@ mod tests {
             crc: o.crc,
             legend_copy_every: o.legend_copy_every,
         }
+    }
+
+    /// Messages without legend round-trip; truncated or damaged ones give an error or other
+    /// values, never a panic.
+    #[test]
+    fn plain_messages() {
+        let mut rng = Rng(0x51A1);
+        let forced = |roots: &[Value]| encode_plain(roots, usize::MAX, usize::MAX, usize::MAX).expect("no limit");
+        for n in [0, 1, 2, 7] {
+            for _ in 0..150 {
+                let roots = random_roots(&mut rng, n);
+                let msg = forced(&roots);
+                assert_eq!(msg[5], F_PLAIN);
+                // by bytes: a NaN is not equal to itself
+                let back = crate::decode::decode(&msg).expect("decode");
+                assert_eq!(format!("{back:?}"), format!("{roots:?}"));
+                assert_eq!(forced(&back), msg);
+                assert!(crate::decode::decode_block(&msg, 0).is_err());
+                for cut in 0..msg.len() {
+                    let _ = crate::decode::decode(&msg[..cut]);
+                }
+                for i in 5..msg.len() {
+                    let mut bad = msg.clone();
+                    bad[i] ^= 0x55;
+                    let _ = crate::decode::decode(&bad);
+                }
+            }
+        }
+    }
+
+    /// The rule of SPEC §10: without legend only with level 4, one block, no index or CRC, a body
+    /// within the limit, no key sequence more than twice and at most 16 numbers.
+    #[test]
+    fn plain_rule() {
+        let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+        let is_plain = |roots: &[Value], o: &EncodeOptions| {
+            let msg = encode(roots, o);
+            assert_eq!(format!("{:?}", crate::decode::decode(&msg).expect("decode")), format!("{roots:?}"));
+            msg[5] == F_PLAIN
+        };
+        let rec = |i: i64| Value::Map(vec![("id".into(), Value::Int(i)), ("name".into(), Value::Str(format!("n{i}")))]);
+
+        let one = [rec(1)];
+        assert!(is_plain(&one, &l4));
+        assert!(!is_plain(&one, &EncodeOptions::default()));
+        assert!(!is_plain(&one, &EncodeOptions { plain: false, ..l4.clone() }));
+        assert!(!is_plain(&one, &EncodeOptions { crc: true, ..l4.clone() }));
+        assert!(!is_plain(&one, &EncodeOptions { index: true, ..l4.clone() }));
+        assert!(!is_plain(&one, &EncodeOptions { block_roots: 1, ..l4.clone() }));
+
+        // the same keys twice, not three times; empty maps do not count
+        assert!(is_plain(&[rec(1), rec(2)], &l4));
+        assert!(!is_plain(&[rec(1), rec(2), rec(3)], &l4));
+        assert!(is_plain(&[Value::List(vec![Value::Map(vec![]); 9])], &l4));
+
+        // 16 numbers, not 17
+        let nums = |n: i64| [Value::List((0..n).map(|i| if i % 2 == 0 { Value::Int(i) } else { Value::Float(i as f64 + 0.5) }).collect())];
+        assert!(is_plain(&nums(16), &l4));
+        assert!(!is_plain(&nums(17), &l4));
+
+        // the body limit
+        assert!(is_plain(&[Value::Str("x".repeat(PLAIN_BODY - 3))], &l4));
+        assert!(!is_plain(&[Value::Str("x".repeat(PLAIN_BODY))], &l4));
+    }
+
+    /// A decoder rejects legend references in a message without legend, keys in full in a normal
+    /// one, the flag together with others and bytes after the stream.
+    #[test]
+    fn plain_rejections() {
+        use crate::decode::decode;
+        for ty in [T_MAP, T_SHAPE, T_REF, T_TSTR] {
+            let mut body = Vec::new();
+            put_tag(&mut body, ty, 0);
+            assert!(decode(&plain_message(&body)).is_err(), "tag {ty:x}");
+        }
+        let mut body = Vec::new();
+        put_tag(&mut body, T_KMAP, 0);
+        let msg = plain_message(&body);
+        assert_eq!(decode(&msg), Ok(vec![Value::Map(vec![])]));
+
+        let mut bad = msg.clone();
+        bad[5] |= F_ENTROPY;
+        assert_eq!(decode(&bad), Err(crate::value::Error::ReservedFlag));
+        let mut bad = msg.clone();
+        bad.push(0);
+        assert!(decode(&bad).is_err());
+
+        // normal message: the tag of the empty map is its last byte
+        let none = EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() };
+        let mut msg = encode(&[Value::Map(vec![])], &none);
+        assert_eq!(msg.last(), Some(&(T_MAP << 4)));
+        *msg.last_mut().unwrap() = T_KMAP << 4;
+        assert!(decode(&msg).is_err());
     }
 
     #[test]

@@ -78,7 +78,9 @@ pub const F_INDEX: u8 = 0x10;
 pub const F_CRC: u8 = 0x20;
 /// Global legend in packed form (SPEC §5.7).
 pub const F_LEGEND_PACKED: u8 = 0x40;
-pub const F_RESERVED: u8 = 0x80;
+/// Message without legend (SPEC §4.2): the header is followed by a single stream with the root
+/// values one after the other, every map written as `T_KMAP`. No other flag may be set.
+pub const F_PLAIN: u8 = 0x80;
 
 // Block flags (SPEC §7).
 pub const B_LEGEND_COPY: u8 = 0x01;
@@ -100,6 +102,9 @@ pub const T_SHAPE: u8 = 0x9;
 pub const T_REF: u8 = 0xA;
 pub const T_DATE: u8 = 0xB;
 pub const T_DEC: u8 = 0xC;
+/// Map with the keys written in full (SPEC §6.7), only in a message without legend. Parameter:
+/// number of pairs; for each pair `key length (varint)` + UTF-8 bytes + value.
+pub const T_KMAP: u8 = 0xD;
 
 /// Parameter 15 in the low 4 bits: a varint follows.
 pub const PARAM_EXT: u8 = 15;

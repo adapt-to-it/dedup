@@ -1,7 +1,7 @@
 //! Decoder (SPEC §4–§8).
 use crate::value::{
     Date, Decimal, Error, Key, Legend, Value, B_DELTA, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX,
-    F_LEGEND_PACKED, F_RESERVED,
+    F_LEGEND_PACKED, F_PLAIN, T_KMAP,
     MAGIC, T_BYTES, T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE,
     T_STR, T_TSTR, T_UINT, VERSION,
 };
@@ -10,6 +10,9 @@ use crate::wire::Reader;
 /// All root values of the message, in order.
 pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     let (flags, mut global, start) = header(bytes)?;
+    if flags & F_PLAIN != 0 {
+        return plain(bytes, start);
+    }
     let end = if flags & F_INDEX != 0 { index_offset(bytes, start)? } else { bytes.len() };
     let crc = flags & F_CRC != 0;
     let mut body = Reader { buf: &bytes[..end], pos: start };
@@ -22,6 +25,59 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
         }
     }
     Ok(out)
+}
+
+/// Root values of a message without legend (SPEC §4.2): one stream, values up to its end.
+fn plain(bytes: &[u8], start: usize) -> Result<Vec<Value>, Error> {
+    let mut r = Reader { buf: bytes, pos: start };
+    let mut hist = Vec::new();
+    let range = crate::huffman::read_stream(&mut r, &mut hist).map_err(bad_eof)?;
+    if r.remaining() != 0 {
+        return Err(Error::BadBlock);
+    }
+    let mut body = Reader::new(&hist[range]);
+    let mut out = Vec::new();
+    while body.remaining() > 0 {
+        out.push(plain_value(&mut body, 0).map_err(bad_eof)?);
+    }
+    Ok(out)
+}
+
+/// A value of a message without legend: maps with the keys in full (§6.7), and no tag that
+/// refers to the legend.
+fn plain_value(r: &mut Reader, depth: usize) -> Result<Value, Error> {
+    if depth > MAX_DEPTH {
+        return Err(Error::BadBlock);
+    }
+    let at = r.pos;
+    let (ty, low) = r.tag()?;
+    match ty {
+        T_LIST => {
+            let n = r.param(low)?;
+            let mut items = Vec::with_capacity(cap(n, r));
+            for _ in 0..n {
+                items.push(plain_value(r, depth + 1)?);
+            }
+            Ok(Value::List(items))
+        }
+        T_KMAP => {
+            let n = r.param(low)?;
+            let mut pairs = Vec::with_capacity(cap(n, r));
+            for _ in 0..n {
+                let len = r.varint()?;
+                let key: Key = std::str::from_utf8(take64(r, len)?).map_err(|_| Error::BadUtf8)?.into();
+                pairs.push((key, plain_value(r, depth + 1)?));
+            }
+            Ok(Value::Map(pairs))
+        }
+        T_MAP | T_SHAPE | T_REF | T_TSTR => Err(Error::BadIndex),
+        _ => {
+            // a scalar: read as in any message
+            r.pos = at;
+            let empty = Legend::default();
+            value_at(r, &Scope { g: &empty, d: &empty }, depth)
+        }
+    }
 }
 
 /// Root values of block `block` only (0-based), via the index and trailer.
@@ -106,8 +162,9 @@ fn header(bytes: &[u8]) -> Result<(u8, Legend, usize), Error> {
         return Err(Error::UnsupportedVersion(version));
     }
     let flags = r.u8()?;
-    if flags & F_RESERVED != 0 {
-        return Err(Error::ReservedFlag);
+    if flags & F_PLAIN != 0 {
+        // no legend field, and no other flag (§4.2)
+        return if flags == F_PLAIN { Ok((flags, Legend::default(), r.pos)) } else { Err(Error::ReservedFlag) };
     }
     let global = legend_field(&mut r, flags & F_LEGEND_PACKED != 0)?;
     Ok((flags, global, r.pos))
