@@ -19,8 +19,16 @@ pub fn put_stream(out: &mut Vec<u8>, raw: &[u8], lz: &mut crate::lz::LzEncoder) 
     write_basic(out, raw, &plan);
 }
 
-/// Four-table u32 histogram (streams are under 2^28 bytes).
+/// Four-table u32 histogram (streams are under 2^28 bytes); short streams skip the tables,
+/// whose setup and merge would cost more than the count.
 fn histogram(raw: &[u8]) -> [u64; 256] {
+    if raw.len() < 1024 {
+        let mut f = [0u64; 256];
+        for &b in raw {
+            f[b as usize] += 1;
+        }
+        return f;
+    }
     let mut t = [[0u32; 256]; 4];
     let mut ch = raw.chunks_exact(16);
     for c in &mut ch {
@@ -73,6 +81,12 @@ pub(crate) fn plan_basic(raw: &[u8]) -> Plan {
     if nsym == 1 {
         p.total = v + 2;
         p.mode = 2;
+        return p;
+    }
+    // lower bound of the Huffman body (smallest table, one bit per byte): if raw already
+    // matches it, the code lengths are not worth computing
+    if (1 + 2 * nsym).min(3 + nsym.div_ceil(2)) + 1 + raw.len().div_ceil(8) >= raw.len() {
+        p.total = v + 1 + raw.len();
         return p;
     }
     let lens = code_lengths(&freq);
@@ -417,20 +431,74 @@ fn read_huffman(r: &mut Reader, len: usize, out: &mut Vec<u8>) -> Result<(), Err
     }
     let start = out.len();
     out.resize(start + len, 0);
-    let res = decode_bits(&table, maxl, bits, &mut out[start..]);
+    // the pair table costs one pass over 2^maxl entries: worth it only on long streams
+    let pairs = (len >= 16 << maxl).then(|| pair_table(&table, maxl));
+    let res = decode_bits(&table, pairs.as_ref(), maxl, bits, &mut out[start..]);
     if res.is_err() {
         out.truncate(start);
     }
     res
 }
 
+/// Pair table: for the next `maxl` bits, the first symbol and, when its code fits in the bits
+/// left, the second one. Entry: sym1 | sym2 << 8 | count << 16 | total bits << 24; 0 = no code.
+fn pair_table(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32) -> [u32; 1 << MAX_CODE_LEN] {
+    let mut pairs = [0u32; 1 << MAX_CODE_LEN];
+    let mask = (1usize << maxl) - 1;
+    for i in 0..=mask {
+        let e1 = table[i] as u32;
+        let l1 = e1 & 0xFF;
+        if l1 == 0 {
+            continue;
+        }
+        // the bits after the first code, zero-filled: a code no longer than those is fully known
+        let e2 = table[(i << l1) & mask] as u32;
+        let l2 = e2 & 0xFF;
+        pairs[i] = if l2 != 0 && l1 + l2 <= maxl {
+            e1 >> 8 | (e2 >> 8) << 8 | 2 << 16 | (l1 + l2) << 24
+        } else {
+            e1 >> 8 | 1 << 16 | l1 << 24
+        };
+    }
+    pairs
+}
+
 /// Fills `dst` with the symbols read from `bits` (most significant bit first).
 /// `acc` holds the next bits aligned at the top; `nbits` counts those from bytes already taken from `bits`.
-fn decode_bits(table: &[u16; 1 << MAX_CODE_LEN], maxl: u32, bits: &[u8], dst: &mut [u8]) -> Result<(), Error> {
+fn decode_bits(
+    table: &[u16; 1 << MAX_CODE_LEN],
+    pairs: Option<&[u32; 1 << MAX_CODE_LEN]>,
+    maxl: u32,
+    bits: &[u8],
+    dst: &mut [u8],
+) -> Result<(), Error> {
     const MASK: usize = (1 << MAX_CODE_LEN) - 1;
     let shift = 64 - maxl;
     let (mut acc, mut nbits, mut pos) = (0u64, 0u32, 0usize);
     let mut i = 0usize;
+    // Pair path: four lookups per refill (at most 48 bits), each yielding one or two symbols.
+    if let Some(pairs) = pairs {
+        while dst.len() - i >= 8 && bits.len() - pos >= 8 {
+            let w = u64::from_be_bytes(bits[pos..pos + 8].try_into().unwrap());
+            acc |= w >> nbits;
+            pos += ((63 - nbits) >> 3) as usize;
+            nbits |= 56;
+            let mut min = u32::MAX;
+            for _ in 0..4 {
+                let e = pairs[(acc >> shift) as usize & MASK];
+                let l = e >> 24;
+                min = min.min(l);
+                acc <<= l;
+                nbits -= l;
+                dst[i] = e as u8;
+                dst[i + 1] = (e >> 8) as u8;
+                i += (e >> 16 & 3) as usize;
+            }
+            if min == 0 {
+                return Err(Error::BadBlock);
+            }
+        }
+    }
     // Fast path: an 8-byte refill leaves at least 56 bits, and four codes use at most 48.
     while dst.len() - i >= 4 && bits.len() - pos >= 8 {
         let w = u64::from_be_bytes(bits[pos..pos + 8].try_into().unwrap());

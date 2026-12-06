@@ -1,5 +1,5 @@
 //! Encoder: data → bytes → identical data, with various options.
-use dedup::{decode, decode_block, encode, Date, Decimal, EncodeOptions, Error, Value};
+use dedup::{decode, decode_block, encode, BlockReader, Date, Decimal, EncodeOptions, Error, Value};
 
 fn s(x: &str) -> Value { Value::Str(x.into()) }
 
@@ -87,6 +87,25 @@ fn blocks_index_crc_copy() {
     let last = (r.len() - 1) / 3;
     assert_eq!(decode_block(&b, last).unwrap(), r[last * 3..].to_vec());
     assert_eq!(decode_block(&b, last + 1), Err(Error::BadBlock));
+}
+
+#[test]
+fn block_reader_matches_decode_block() {
+    let r = sample();
+    // legend copies every 2 blocks: a block read alone must not keep an earlier block's copy
+    for o in [blocks(), EncodeOptions { entropy: true, ..blocks() }] {
+        let b = encode(&r, &o);
+        let reader = BlockReader::new(&b).unwrap();
+        assert_eq!(reader.len(), r.len().div_ceil(3));
+        assert!(!reader.is_empty());
+        // out of order, and each block twice
+        for i in (0..reader.len()).rev().chain(0..reader.len()) {
+            assert_eq!(reader.block(i), decode_block(&b, i));
+        }
+        assert_eq!(reader.block(reader.len()).unwrap_err(), Error::BadBlock);
+    }
+    let plain = encode(&r, &EncodeOptions::default());
+    assert_eq!(BlockReader::new(&plain).err(), Some(Error::BadBlock));
 }
 
 #[test]

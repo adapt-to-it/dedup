@@ -23,7 +23,7 @@ Messages remain self-contained: no external dictionary or schema is needed to de
 On the 14 documents of the public simdjson-data corpus, deDUP L4 is **24.2%** of compact JSON
 in aggregate, against 32.2% for JSON+gzip and 28.7% for JSON+zstd; it is smaller than
 JSON+gzip on 10 of 14 files and than JSON+zstd on 11, and decodes faster than both pipelines
-on 13 of 14.
+on all 14.
 
 ## 1. Motivation
 
@@ -105,15 +105,15 @@ parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_
 
 | format | encode ms | decode ms |
 |---|--:|--:|
-| JSON | 23.8 | 69.6 |
-| MessagePack | 10.8 | 56.1 |
-| JSON+gzip | 479.9 | 140.6 |
-| JSON+zstd | 92.8 | 94.6 |
-| deDUP L4 | 186.7 | 72.0 |
+| JSON | 20.8 | 66.5 |
+| MessagePack | 10.0 | 51.5 |
+| JSON+gzip | 428.7 | 118.1 |
+| JSON+zstd | 79.0 | 80.8 |
+| deDUP L4 | 158.7 | 51.2 |
 
-Decoding deDUP L4 costs about the same as parsing uncompressed JSON while transferring a
-quarter of the bytes. Encoding is about 2.6× faster than JSON+gzip and about 2× slower than
-JSON+zstd at level 3.
+Decoding deDUP L4 is about 1.3× faster than parsing uncompressed JSON, and on par with
+MessagePack, while transferring a quarter of the bytes. Encoding is about 2.7× faster than
+JSON+gzip and about 2× slower than JSON+zstd at level 3.
 
 ## 4. Limitations
 

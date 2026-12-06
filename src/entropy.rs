@@ -584,7 +584,7 @@ fn open(packed: &[u8]) -> Result<(UnpackSink, usize), Error> {
     };
     let rest = &packed[packed.len() - r.remaining()..];
     let mut streams = Vec::with_capacity(physical.min(rest.len()));
-    let mut hist = Vec::with_capacity(total_len(rest, physical).unwrap_or(0));
+    let mut hist = Vec::with_capacity(total_len(rest, physical).unwrap_or(0) + crate::lz::SLACK);
     for _ in 0..physical {
         streams.push(read_stream(&mut r, &mut hist)?);
     }

@@ -8,7 +8,7 @@ pub mod huffman;
 pub mod lz;
 pub mod entropy;
 
-pub use decode::{decode, decode_block};
+pub use decode::{decode, decode_block, BlockReader};
 pub use encode::{encode, EncodeOptions};
 pub use value::{Date, Decimal, Error, Legend, Value};
 #[cfg(test)]
