@@ -1,10 +1,12 @@
 name: Playground
 
 # Builds the browser playground (with zstd: Ubuntu's clang has the WebAssembly target)
-# and publishes it on GitHub Pages.
+# and publishes it on GitHub Pages. On a pull request it only builds, to test the zstd build.
 on:
   push:
     branches: [main]
+    paths: ["src/**", "playground/**", "esempi/piccolo.json", "Cargo.toml", ".github/workflows/playground.yml"]
+  pull_request:
     paths: ["src/**", "playground/**", "esempi/piccolo.json", "Cargo.toml", ".github/workflows/playground.yml"]
   workflow_dispatch:
 
@@ -14,7 +16,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  group: playground-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,12 +40,14 @@ jobs:
           echo "CC_wasm32_unknown_unknown=clang" >> "$GITHUB_ENV"
           echo "AR_wasm32_unknown_unknown=$(ls /usr/bin/llvm-ar* | sort -V | tail -1)" >> "$GITHUB_ENV"
       - run: node playground/build.mjs --zstd
-      - uses: actions/upload-pages-artifact@v3
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
         with:
           path: playground/www
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
