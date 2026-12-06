@@ -20,13 +20,14 @@
 
 <div class="samples">
 <span>Samples:</span>
-<button type="button" class="sample" data-src="samples/piccolo.json">small example</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/apache_builds.json">apache_builds.json</button>
+<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/github_events.json">github_events.json</button>
 <button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/twitter.json">twitter.json</button>
 <button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/citm_catalog.json">citm_catalog.json</button>
-<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/github_events.json">github_events.json</button>
-<button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/apache_builds.json">apache_builds.json</button>
 <button type="button" class="sample" data-src="https://raw.githubusercontent.com/simdjson/simdjson-data/4197c425e857f0ec38e89822fdd0bd9ea21f4daf/jsonexamples/canada.json">canada.json</button>
+<button type="button" class="sample" data-src="samples/piccolo.json">small message (1 KB)</button>
 </div>
+<p class="note">deDUP gains most on documents with repeated keys and values, such as API responses, logs and record lists. On small or text-heavy documents Brotli-11 and zstd-19 are often smaller.</p>
 
 <p id="status" role="status" aria-live="polite"></p>
 
@@ -47,7 +48,7 @@
 <tbody id="rows"></tbody>
 </table>
 </div>
-<p class="note">Sizes are the whole document encoded as one message. Times are measured in this browser, in WebAssembly; the data never leaves the page.</p>
+<p class="note">Sizes are the whole document encoded as one message. Times are measured in this browser, in WebAssembly; the data never leaves the page. The JSON row is <code>serde_json</code> compiled to WebAssembly, like every other row; the browser's built-in <code>JSON.parse</code> is native code and usually faster.</p>
 <p><a id="download" href="#" download="data.ddup" hidden>Download the deDUP L4 bytes (data.ddup)</a></p>
 </section>
 </main>
