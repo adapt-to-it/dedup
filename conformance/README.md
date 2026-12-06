@@ -28,7 +28,8 @@ They are not edited by hand: change the cases in `examples/conformance.rs` and r
       "roots": [ <value>, ... ],
       "encodings": [
         { "opts": { "shapes": true, "value_refs": true, "tokens": true, "entropy": true,
-                    "block_roots": 0, "index": false, "crc": false, "legend_copy_every": 0 },
+                    "block_roots": 0, "index": false, "crc": false, "legend_copy_every": 0,
+                    "plain": true },
           "hex": "..." }
       ]
     }
@@ -39,7 +40,8 @@ They are not edited by hand: change the cases in `examples/conformance.rs` and r
 
 The options are the fields of `EncodeOptions`. The binding APIs expose only `level4` (= `entropy`); with
 `level4` the other options have their default values: `shapes`, `value_refs`, `tokens` true, `block_roots` 0,
-`index` and `crc` false, `legend_copy_every` 0.
+`index` and `crc` false, `legend_copy_every` 0, `plain` true. Where level 4 with `plain` writes the message
+without legend (SPEC §4.2), the case also has the encoding with `plain` false, in columns.
 
 ### Typed values
 
@@ -72,7 +74,7 @@ case <name>
 null | bool 0|1 | int <i64> | float <16 hex> | str <hex> | bytes <hex>
 list_begin | list_end | map_begin | key <hex> | map_end
 ts <i64> | tstz <i64> <offset> | day <i32> | time <u64> | dec <hi i64> <lo u64> <scale>
-enc <shapes> <value_refs> <tokens> <entropy> <block_roots> <index> <crc> <legend_copy_every> <hex>
+enc <shapes> <value_refs> <tokens> <entropy> <block_roots> <index> <crc> <legend_copy_every> <plain> <hex>
 end
 invalid <name> <hex>
 ```

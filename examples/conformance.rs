@@ -5,6 +5,9 @@ use std::fs;
 use std::path::Path;
 
 use dedup::{decode, encode, Date, Decimal, EncodeOptions, Value};
+
+/// Header flag of the message without legend (SPEC §4.2).
+const F_PLAIN: u8 = 0x80;
 use serde_json::{json, Value as Json};
 
 /// Cases encoded with the extra options (blocks, index, CRC, legend copy, no shapes/refs/tokens).
@@ -246,6 +249,7 @@ fn opts_json(o: &EncodeOptions) -> Json {
         "index": o.index,
         "crc": o.crc,
         "legend_copy_every": o.legend_copy_every,
+        "plain": o.plain,
     })
 }
 
@@ -322,7 +326,23 @@ fn invalid_list(cases: &[Case]) -> Vec<(String, Vec<u8>)> {
     let null = &cases.iter().find(|c| c.name == "null").expect("null").encs[0].bytes;
     let mut bad_magic = null.clone();
     bad_magic[0] = b'X';
-    let fixed = [("null/bad-magic".into(), bad_magic), ("empty".into(), Vec::new())];
+    // Message without legend: the flag with another one, bytes after the stream, a free map.
+    let plain = &cases.iter().find(|c| c.name == "null").expect("null").encs[1].bytes;
+    assert_eq!(plain[5], F_PLAIN, "null at level 4 has no legend");
+    let mut plain_flag = plain.clone();
+    plain_flag[5] |= 0x08;
+    let mut plain_tail = plain.clone();
+    plain_tail.push(0);
+    let mut plain_map = plain.clone();
+    let last = plain_map.len() - 1;
+    plain_map[last] = 0x80;
+    let fixed = [
+        ("null/bad-magic".into(), bad_magic),
+        ("empty".into(), Vec::new()),
+        ("null/plain-with-flag".into(), plain_flag),
+        ("null/plain-trailing-byte".into(), plain_tail),
+        ("null/plain-free-map".into(), plain_map),
+    ];
     for (label, bytes) in fixed {
         assert!(decode(&bytes).is_err(), "{label} must be rejected");
         out.push((label, bytes));
@@ -336,6 +356,10 @@ fn main() {
     let mut cases = Vec::new();
     for (name, roots) in case_list() {
         let mut sets = vec![base(false), base(true)];
+        // Where level 4 chooses the message without legend (§4.2), the columns are kept as well.
+        if encode(&roots, &base(true))[5] == F_PLAIN {
+            sets.push(EncodeOptions { plain: false, ..base(true) });
+        }
         if EXTRA.contains(&name) {
             sets.extend(extras());
         }
@@ -376,7 +400,7 @@ fn main() {
             let o = &e.opts;
             writeln!(
                 txt,
-                "enc {} {} {} {} {} {} {} {} {}",
+                "enc {} {} {} {} {} {} {} {} {} {}",
                 o.shapes as u8,
                 o.value_refs as u8,
                 o.tokens as u8,
@@ -385,6 +409,7 @@ fn main() {
                 o.index as u8,
                 o.crc as u8,
                 o.legend_copy_every,
+                o.plain as u8,
                 hex_or_dash(&e.bytes),
             )
             .unwrap();

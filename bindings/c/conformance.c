@@ -234,23 +234,23 @@ static expect_t *push_ev(case_t *c) {
     return &c->evs[c->nevs++];
 }
 
-/* enc <8 flags> <hex>: the line is recorded; encodable only with flags 1 1 1 x 0 0 0 0. */
+/* enc <9 flags> <hex>: the line is recorded; encodable only with flags 1 1 1 x 0 0 0 0 1. */
 static int parse_enc(char **tok, int nt, case_t *c, size_t line) {
-    int64_t fl[8];
+    int64_t fl[9];
     uint8_t *bytes = NULL;
     size_t len = 0;
-    if (nt != 10) return 0;
-    for (int k = 0; k < 8; k++) {
+    if (nt != 11) return 0;
+    for (int k = 0; k < 9; k++) {
         if (!parse_i64(tok[k + 1], &fl[k])) return 0;
     }
-    if (!hex_bytes(tok[9], &bytes, &len)) return 0;
+    if (!hex_bytes(tok[10], &bytes, &len)) return 0;
     if (c->nencs == c->capencs) c->encs = xgrow(c->encs, &c->capencs, sizeof *c->encs);
     enc_t *en = &c->encs[c->nencs++];
     en->bytes = bytes;
     en->len = len;
     en->line = line;
     en->encodable = fl[0] == 1 && fl[1] == 1 && fl[2] == 1 && (fl[3] == 0 || fl[3] == 1) &&
-                    fl[4] == 0 && fl[5] == 0 && fl[6] == 0 && fl[7] == 0;
+                    fl[4] == 0 && fl[5] == 0 && fl[6] == 0 && fl[7] == 0 && fl[8] == 1;
     en->level4 = (int)fl[3];
     return 1;
 }

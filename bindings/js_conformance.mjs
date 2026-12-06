@@ -12,7 +12,7 @@ const vectors = JSON.parse(readFileSync(vectorsPath, "utf8"));
 // Options the binding APIs do not expose: with level4 the defaults apply.
 const DEFAULTS = {
   shapes: true, value_refs: true, tokens: true,
-  block_roots: 0, index: false, crc: false, legend_copy_every: 0,
+  block_roots: 0, index: false, crc: false, legend_copy_every: 0, plain: true,
 };
 const INT_LIKE = /^(0|[1-9]\d*)$/;
 const view = new DataView(new ArrayBuffer(8));

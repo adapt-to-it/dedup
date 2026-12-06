@@ -84,9 +84,29 @@ Flag bits:
 | 4 | block index + trailer present |
 | 5 | per-block CRC32C checksum present |
 | 6 | the global legend is in packed form (§5.7) |
-| 7 | reserved, must be `0` |
+| 7 | message without legend (§4.2); no other bit may be set |
 
-A v1 decoder that finds a reserved bit set to `1` must reject the message. Bits 0–2 are informative: the decoder accepts the corresponding tags even if the bit is `0`. Legend length `0` = all sections empty, no legend bytes.
+Bits 0–2 are informative: the decoder accepts the corresponding tags even if the bit is `0`. Legend length `0` = all sections empty, no legend bytes.
+
+### 4.2 Message without legend *[PROVISIONAL]*
+
+With header bit 7 set the message has no legend, no blocks, no index and no trailer:
+
+```
+┌──────────────────┐
+│ HEADER           │  magic, version, flags = 0x80
+├──────────────────┤
+│ STREAM           │  original length · mode 0–3 · body
+└──────────────────┘
+```
+
+The header ends after the flags byte: there is no legend length. One stream follows, in the format of §7.1 (original length · mode `0–3` · body), with an LZ history that starts empty. Its bytes are the root values one after the other, in the encoding of §6, up to the end of the stream. A message with no roots has a stream of length `0`.
+
+In these values every map is a map with the keys in full (tag `D`, §6.7). Nothing refers to a legend, and nothing of level 4 applies: no columns, no deltas, no delimited or derived strings.
+
+A decoder rejects the message if another flag bit is set, if bytes follow the stream, or if a value has tag `5`, `8`, `9` or `A`. The limits of §7.1 on the stream length and on nesting apply.
+
+It is meant for small messages with little repetition, where the legend and the column framing cost more than they save. When to use it is the encoder's choice (§10).
 
 ---
 
@@ -162,10 +182,11 @@ Every value starts with a **tag byte**: high 4 bits = type, low 4 bits = short p
 | `A` | value reference | index in the values section |
 | `B` | date | subtype (§6.4) |
 | `C` | decimal | subtype (§6.5) |
-| `D–F` | — | reserved |
+| `D` | map with keys in full | number of pairs; only in a message without legend (§4.2) |
+| `E–F` | — | reserved |
 
 ### 6.1 Free map (`8`)
-For each pair: `key index (varint)` + value. Keys are always in the legend (global or Δ).
+For each pair: `key index (varint)` + value. Keys are always in the legend (global or Δ), except in a message without legend (§6.7).
 
 ### 6.2 Object with shape (`9`)
 Only the values follow, in the order of the shape's keys. No keys in the body.
@@ -214,6 +235,12 @@ The encoder uses the shortest decimal representation that reads back exactly to 
 **Decimal with offset (tag `33`).** Payload: `zvarint(m)`, the scale byte `s`, then `zvarint(k)`. With `g = m / 10^s` as for `32`, under the same constraints, the value is the float64 whose 64-bit pattern is the pattern of `g` plus `k`, modulo 2^64. The decoder rejects a result that is not finite. It serves floats that arithmetic left a few representable values away from a short decimal: `0.1 + 0.2` is `33` · zvarint(3) · `0x01` · zvarint(1), 4 bytes instead of 9.
 
 The encoder (not normative) takes the smallest scale whose decimal is at most 63 patterns away from the float, so that `k` fits in one byte, and uses `33` only if it is shorter than the binary form; an exact decimal stays `32`.
+
+### 6.7 Map with keys in full (`D`)
+
+For each pair: `key length in bytes (varint)` + the UTF-8 bytes of the key + value. It is valid only in a message without legend (§4.2), where it replaces tags `8` and `9`; in any other message a decoder rejects it.
+
+---
 
 ## 7. Blocks *[PROVISIONAL]*
 
@@ -390,6 +417,14 @@ occurrences × (literal_cost − reference_cost) > legend_entry_cost
 ```
 
 An entry goes into the global legend if it is used in several blocks, otherwise into the block's Δlegend.
+
+**Message without legend (§4.2).** The reference encoder writes it when level 4 is requested with a single block, no index and no CRC, and all of these hold:
+
+- the body, before entropy coding, is at most 8000 bytes;
+- no sequence of keys occurs in more than 2 maps (empty maps aside);
+- ints and floats together are at most 16.
+
+It writes the body once and stops at the first limit passed, then falls back to the normal form. The limits come from messages of 1 to 512 records and subtrees cut from the 14 documents of the benchmark corpus: within them the form is on average 4% smaller than level 4 (at worst 0.6% larger on a group of that corpus) and faster to write and to read; beyond them, repeated shapes and numbers are served better by the columns of level 4.
 
 ---
 

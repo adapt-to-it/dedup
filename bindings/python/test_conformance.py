@@ -15,7 +15,7 @@ EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
 DAY_EPOCH = dt.date(1970, 1, 1)
 # Default options of the Python APIs: only encodings that use them are checked (level4 aside).
 DEFAULT_OPTS = {"shapes": True, "value_refs": True, "tokens": True, "block_roots": 0,
-                "index": False, "crc": False, "legend_copy_every": 0}
+                "index": False, "crc": False, "legend_copy_every": 0, "plain": True}
 
 
 class Mismatch(Exception):
