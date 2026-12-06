@@ -152,7 +152,7 @@ Every value starts with a **tag byte**: high 4 bits = type, low 4 bits = short p
 | `0` | constant | `0` null, `1` false, `2` true |
 | `1` | int ≥ 0 | value (0–14) or 15 → varint |
 | `2` | int < 0 | n, with value = −1 − n |
-| `3` | float | `0` = f32 (4 bytes), `1` = f64 (8 bytes), `2` = decimal (§6.6) |
+| `3` | float | `0` = f32 (4 bytes), `1` = f64 (8 bytes), `2` = decimal, `3` = decimal with offset (§6.6) |
 | `4` | literal string | length in bytes |
 | `5` | tokenized string | number of parts |
 | `6` | bytes | length |
@@ -205,11 +205,15 @@ Example: `123.45` → `0xC0` · zvarint(12345) · `0x02`.
 
 ---
 
-### 6.6 Decimal float (tag `32`)
+### 6.6 Decimal float (tags `32`, `33`)
 
 Payload: `zvarint(m)` followed by a scale byte `s`. The value is the float64 `m / 10^s`, computed as an IEEE division of `m` by `10^s`, both exact in float64. Constraints: `|m| ≤ 2^53` and `s ≤ 22`; outside these limits the decoder rejects the value. With these constraints the division is correctly rounded, so the result coincides with reading the decimal `m·10^-s`.
 
 The encoder uses the shortest decimal representation that reads back exactly to the float (same bits) and chooses it only if it is shorter than the binary form (`30` or `31`). `-0.0`, NaN and infinities remain binary. A decoder must never produce a value different from `m / 10^s`.
+
+**Decimal with offset (tag `33`).** Payload: `zvarint(m)`, the scale byte `s`, then `zvarint(k)`. With `g = m / 10^s` as for `32`, under the same constraints, the value is the float64 whose 64-bit pattern is the pattern of `g` plus `k`, modulo 2^64. The decoder rejects a result that is not finite. It serves floats that arithmetic left a few representable values away from a short decimal: `0.1 + 0.2` is `33` · zvarint(3) · `0x01` · zvarint(1), 4 bytes instead of 9.
+
+The encoder (not normative) takes the smallest scale whose decimal is at most 63 patterns away from the float, so that `k` fits in one byte, and uses `33` only if it is shorter than the binary form; an exact decimal stays `32`.
 
 ## 7. Blocks *[PROVISIONAL]*
 
@@ -241,6 +245,8 @@ With header bit 3 set, the **data** field of every block is in *packed* form; "d
 - a nested object with shape sends its fields to its own columns;
 - `c(s, i)` takes the values `1, 2, 3…` in the order in which the pair `(s, i)` first appears in the walk.
 
+**Tuples.** A list (tag `7`) that is itself an element of a list and has from 2 to 8 elements sends each element to its own stream: with `S` the current stream, the tag of the list stays in `S` and the bytes of element `i` (from `0`), including nested values, go into stream `t(S, i)`. `t(S, i)` takes the next free number when the pair `(S, i)` first appears, like the columns. The other lists keep their elements in the current stream: those with 1 element or more than 8, and those that are a root, the value of a map pair or a field of an object with shape. This separates the coordinates of a list of points, which have different ranges.
+
 Every byte (tag, varint, payload) goes into the current stream at the moment it is read. Whoever unpacks walks the same grammar reading from the current stream, so the columns need no separators. To know the number of fields of a shape the legend is needed (global + the block's Δ).
 
 **Numbers: delta and byte planes.** During the walk, in any stream `S`:
@@ -248,8 +254,9 @@ Every byte (tag, varint, payload) goes into the current stream at the moment it 
 - a **UTC instant date** (tag `B0`) is written as the marker `D1`, followed by `zvarint(µs − prev_date[S])` (modular); then `prev_date[S] = µs`.
 - `prev_int[S]` and `prev_date[S]` start at `0` in every block.
 - a **decimal float** (tag `32`): tag and scale stay in `S`; the mantissa `m` is written as `zvarint(m − prev_dec[S])` (modular), then `prev_dec[S] = m`; `prev_dec[S]` starts at `0` in every block.
+- a **decimal float with offset** (tag `33`) follows the same rule and shares `prev_dec[S]`: tag and scale stay in `S`, the mantissa goes as a delta. All the bytes of its `zvarint(k)` go into the *offset* stream `o(S)`.
 - the bytes of the **delta varint** after `D0`/`D1`, of the **delta mantissa** of a decimal float and of the **payload of a float** (tag `30`/`31`) do not go into `S`: the byte at position `k` (from `0`) goes into the *plane* stream `p(S, k)`. The marker or the tag stay in `S`.
-- plane streams receive the next free number at their first appearance, like the columns.
+- plane streams receive the next free number at their first appearance, like the columns. So does `o(S)`, at the first `33` of `S`, after the planes of that value's mantissa.
 
 Whoever unpacks, having read `D0`/`D1` in `S`, reads the varint from the planes of `S`, reconstructs the value and rewrites the encoding of §6 in minimal form (direct parameter up to 14). For this reason, with level 4, the encoder must use the minimal encoding for ints and `B0` dates. The markers `D0` and `D1` exist only in packed streams: in the data of §6 the type `D` remains reserved.
 

@@ -4,7 +4,7 @@ use ahash::AHashMap;
 use crate::tokens_ref::{build_vocab, Part, Vocab};
 use crate::value::{
     Date, Value, B_LEGEND_COPY, F_CRC, F_INDEX, F_SHAPES, F_TOKENS, F_VALUES, MAGIC, T_BYTES,
-    T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
+    T_CONST, T_DATE, T_DEC, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
     T_UINT, VERSION,
 };
 use crate::wire::{put_tag, put_varint, put_zvarint, tag_len, varint_len};
@@ -322,25 +322,7 @@ fn put_scalar(out: &mut Vec<u8>, v: &Value) {
         Value::Bool(true) => put_tag(out, T_CONST, 2),
         Value::Int(n) if *n >= 0 => put_tag(out, T_UINT, *n as u64),
         Value::Int(n) => put_tag(out, T_NINT, (!*n) as u64),
-        Value::Float(f) => {
-            // decimal (§6.6) if shorter; then f32 when the value does not change, otherwise f64.
-            let narrow = *f as f32;
-            let bin_len = if f64::from(narrow) == *f { 5 } else { 9 };
-            let dec = crate::wire::dec_float(*f).filter(|&(m, _)| {
-                2 + crate::wire::varint_len(((m << 1) ^ (m >> 63)) as u64) < bin_len
-            });
-            if let Some((m, s)) = dec {
-                put_tag(out, T_FLOAT, 2);
-                crate::wire::put_zvarint(out, m);
-                out.push(s);
-            } else if f64::from(narrow) == *f {
-                put_tag(out, T_FLOAT, 0);
-                out.extend_from_slice(&narrow.to_le_bytes());
-            } else {
-                put_tag(out, T_FLOAT, 1);
-                out.extend_from_slice(&f.to_le_bytes());
-            }
-        }
+        Value::Float(f) => crate::wire::put_float(out, *f),
         Value::Str(s) => {
             put_tag(out, T_STR, s.len() as u64);
             out.extend_from_slice(s.as_bytes());

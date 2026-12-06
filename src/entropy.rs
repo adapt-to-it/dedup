@@ -124,6 +124,12 @@ fn zvarint_stack(v: i64) -> ([u8; 10], usize) {
     (buf, n + 1)
 }
 
+/// Longest list, element of a list, whose elements go to tuple streams (§7.1).
+const TUPLE_MAX: u64 = 8;
+
+/// Slot of `Walker::planes` for the offsets of the decimal floats `33` (§7.1).
+const OFFSET_PLANE: usize = 10;
+
 /// Inverse of the zigzag used by `put_zvarint`.
 fn unzigzag(z: u64) -> i64 {
     ((z >> 1) as i64) ^ -((z & 1) as i64)
@@ -148,6 +154,21 @@ impl Prec {
     }
 }
 
+/// Stream id in `table[s][k]`, taking the next free id `next` at its first appearance.
+fn assign<const N: usize>(table: &mut Vec<[u32; N]>, next: &mut usize, s: usize, k: usize) -> usize {
+    if s >= table.len() {
+        table.resize(s + 1, [u32::MAX; N]);
+    }
+    let e = table[s][k];
+    if e != u32::MAX {
+        return e as usize;
+    }
+    let id = *next;
+    table[s][k] = id as u32;
+    *next += 1;
+    id
+}
+
 /// Walks the §6 grammar for `roots` root values, assigning the §7.1 columns.
 /// It is the only logic of pack and unpack: every byte goes through `Sink`.
 struct Walker<'a, S> {
@@ -156,8 +177,11 @@ struct Walker<'a, S> {
     /// column of each (shape, field) pair: `cols[s][i]`, `u32::MAX` = not yet assigned
     cols: Vec<Vec<u32>>,
     /// plane stream of each (stream, byte position) pair
-    /// indexed by stream; `u32::MAX` = plane not yet assigned. k < 10 (zvarint) or < 8 (float)
-    planes: Vec<[u32; 10]>,
+    /// indexed by stream; `u32::MAX` = plane not yet assigned. k < 10 (zvarint) or < 8 (float);
+    /// `OFFSET_PLANE` holds the offsets of the decimal floats `33`
+    planes: Vec<[u32; OFFSET_PLANE + 1]>,
+    /// tuple stream of each (stream, element position) pair, `u32::MAX` = not yet assigned
+    tuples: Vec<[u32; TUPLE_MAX as usize]>,
     /// last int of each stream (§7.1), `0` at the start of the block
     prec_int: Prec,
     /// last UTC date of each stream (§7.1), `0` at the start of the block
@@ -175,6 +199,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             shape_lens,
             cols: Vec::new(),
             planes: Vec::new(),
+            tuples: Vec::new(),
             prec_int: Prec::default(),
             prec_date: Prec::default(),
             prec_dec: Prec::default(),
@@ -184,7 +209,7 @@ impl<'a, S: Sink> Walker<'a, S> {
 
     fn roots(&mut self, roots: u64) -> Result<(), Error> {
         for _ in 0..roots {
-            self.value(0, 0)?;
+            self.value(0, 0, false)?;
         }
         Ok(())
     }
@@ -208,19 +233,14 @@ impl<'a, S: Sink> Walker<'a, S> {
         id
     }
 
+    /// Tuple stream of element `i` of the short lists of stream `s`: assigned at first appearance.
+    fn tuple(&mut self, s: usize, i: usize) -> usize {
+        assign(&mut self.tuples, &mut self.next, s, i)
+    }
+
     /// Plane stream of byte `k` of stream `s`: assigned at first appearance, like the columns.
     fn plane(&mut self, s: usize, k: usize) -> usize {
-        if s >= self.planes.len() {
-            self.planes.resize(s + 1, [u32::MAX; 10]);
-        }
-        let e = self.planes[s][k];
-        if e != u32::MAX {
-            return e as usize;
-        }
-        let id = self.next;
-        self.planes[s][k] = id as u32;
-        self.next += 1;
-        id
+        assign(&mut self.planes, &mut self.next, s, k)
     }
 
     /// LEB128 varint read from the stream; with `copy` every byte also goes to the output.
@@ -348,34 +368,55 @@ impl<'a, S: Sink> Walker<'a, S> {
         Ok(())
     }
 
-    /// Decimal float (`32`): tag and scale in the stream, mantissa as a delta in the planes.
+    /// Decimal float (`32`/`33`): tag and scale in the stream, mantissa as a delta in the planes,
+    /// offset of a `33` in the offset plane.
     fn dec_float(&mut self, stream: usize, tag: u8) -> Result<(), Error> {
         self.sink.put(stream, tag);
-        let prec = self.prec_dec.get(stream);
         if S::PACKING {
             let m = unzigzag(self.varint(stream, false)?);
             let s = self.sink.get(stream)?;
             self.sink.put(stream, s);
+            let (buf, nb) = zvarint_stack(m.wrapping_sub(self.prec_dec.get(stream)));
             self.prec_dec.set(stream, m);
-            let (buf, nb) = zvarint_stack(m.wrapping_sub(prec));
             for (k, &b) in buf[..nb].iter().enumerate() {
                 let p = self.plane(stream, k);
                 self.sink.put(p, b);
             }
+            if tag == 0x33 {
+                let p = self.plane(stream, OFFSET_PLANE);
+                self.move_varint(stream, |w, b| w.sink.put(p, b))?;
+            }
         } else {
             let s = self.sink.get(stream)?;
-            let m = prec.wrapping_add(self.read_delta(stream)?);
+            let m = self.prec_dec.get(stream).wrapping_add(self.read_delta(stream)?);
             self.prec_dec.set(stream, m);
             let mut buf = Vec::new();
             put_zvarint(&mut buf, m);
             buf.push(s);
+            if tag == 0x33 {
+                let p = self.plane(stream, OFFSET_PLANE);
+                self.move_varint(p, |_, b| buf.push(b))?;
+            }
             self.put_all(stream, &buf);
         }
         Ok(())
     }
 
+    /// Reads the bytes of one varint from stream `from` and hands them to `to`.
+    fn move_varint(&mut self, from: usize, mut to: impl FnMut(&mut Self, u8)) -> Result<(), Error> {
+        for _ in 0..10 {
+            let b = self.sink.get(from)?;
+            to(self, b);
+            if b & 0x80 == 0 {
+                return Ok(());
+            }
+        }
+        Err(Error::BadVarint)
+    }
+
     /// A value (§6). `stream` is the current stream, `depth` the nesting level.
-    fn value(&mut self, stream: usize, depth: usize) -> Result<(), Error> {
+    /// `in_list` says whether the value is an element of a list.
+    fn value(&mut self, stream: usize, depth: usize, in_list: bool) -> Result<(), Error> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
@@ -386,7 +427,7 @@ impl<'a, S: Sink> Walker<'a, S> {
             0x1 | 0x2 => return self.int(stream, ty, low),
             0xB if low == 0 && S::PACKING => return self.date_utc(stream),
             0xD if !S::PACKING => return self.marker(stream, tag),
-            0x3 if low == 2 => return self.dec_float(stream, tag),
+            0x3 if low == 2 || low == 3 => return self.dec_float(stream, tag),
             _ => {}
         }
         // the other tags go into the stream as they are
@@ -421,8 +462,16 @@ impl<'a, S: Sink> Walker<'a, S> {
             // list
             0x7 => {
                 let n = self.param(stream, low, true)?;
-                for _ in 0..n {
-                    self.value(stream, depth + 1)?;
+                // short list inside a list: each position goes into its own tuple stream
+                if in_list && (2..=TUPLE_MAX).contains(&n) {
+                    for i in 0..n as usize {
+                        let t = self.tuple(stream, i);
+                        self.value(t, depth + 1, true)?;
+                    }
+                } else {
+                    for _ in 0..n {
+                        self.value(stream, depth + 1, true)?;
+                    }
                 }
             }
             // free map: key index and value
@@ -430,7 +479,7 @@ impl<'a, S: Sink> Walker<'a, S> {
                 let n = self.param(stream, low, true)?;
                 for _ in 0..n {
                     self.varint(stream, true)?;
-                    self.value(stream, depth + 1)?;
+                    self.value(stream, depth + 1, false)?;
                 }
             }
             // object with shape: each field goes into its own column
@@ -442,7 +491,7 @@ impl<'a, S: Sink> Walker<'a, S> {
                 let s = s as usize;
                 for i in 0..self.shape_lens[s] {
                     let col = self.column(s, i);
-                    self.value(col, depth + 1)?;
+                    self.value(col, depth + 1, false)?;
                 }
             }
             // value reference
@@ -801,6 +850,67 @@ mod tests {
         put_tag(&mut d, 1, 0);
         put_tag(&mut d, 2, 0);
         roundtrip(&d, 6, &[]);
+    }
+
+    /// A list of `n` pairs of decimal floats, the second with an offset (`33`).
+    fn pairs_sample(n: i64) -> Vec<u8> {
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, n as u64);
+        for i in 0..n {
+            put_tag(&mut d, 7, 2);
+            put_tag(&mut d, 3, 2);
+            put_zvarint(&mut d, -65_000_000 - i * 37);
+            d.push(6);
+            put_tag(&mut d, 3, 3);
+            put_zvarint(&mut d, 43_000_000 + i * 11);
+            d.push(6);
+            put_zvarint(&mut d, i % 5 - 2);
+        }
+        d
+    }
+
+    #[test]
+    fn tuple_streams_and_offsets() {
+        let d = pairs_sample(300);
+        let packed = roundtrip(&d, 1, &[]);
+        // stream 0 with the list tags, then per position: tags and scales, one mantissa plane per
+        // delta byte (2: the first delta takes 4, the others 1), and the offsets of the second
+        assert_eq!(stream_count(&packed), 1 + (1 + 4) + (1 + 4 + 1));
+        assert!(packed.len() < 600, "{} bytes", packed.len());
+
+        // a pair that is not an element of a list stays in its stream: 1 + 4 planes + offsets
+        let mut flat = Vec::new();
+        put_tag(&mut flat, 8, 1);
+        flat.push(0);
+        let first = pairs_sample(1);
+        flat.extend_from_slice(&first[1..]);
+        let packed = roundtrip(&flat, 1, &[]);
+        assert_eq!(stream_count(&packed), 1 + 4 + 1);
+
+        // lists longer than TUPLE_MAX, or of one element, are not split
+        for n in [1, TUPLE_MAX + 1] {
+            let mut d = Vec::new();
+            put_tag(&mut d, 7, 3);
+            for _ in 0..3 {
+                put_tag(&mut d, 7, n);
+                for i in 0..n {
+                    put_tag(&mut d, 4, 1);
+                    d.push(b'a' + i as u8);
+                }
+            }
+            assert_eq!(stream_count(&roundtrip(&d, 1, &[])), 1, "{n}");
+        }
+        // TUPLE_MAX strings: one stream per position, plus stream 0
+        let mut d = Vec::new();
+        put_tag(&mut d, 7, 3);
+        for _ in 0..3 {
+            put_tag(&mut d, 7, TUPLE_MAX);
+            for i in 0..TUPLE_MAX {
+                put_tag(&mut d, 4, 1);
+                d.push(b'a' + i as u8);
+            }
+        }
+        assert_eq!(stream_count(&roundtrip(&d, 1, &[])), 1 + TUPLE_MAX);
     }
 
     #[test]
