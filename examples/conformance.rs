@@ -84,6 +84,22 @@ fn case_list() -> Vec<(&'static str, Vec<Value>)> {
             ],
         ),
         ("float", vec![Value::Float(0.1), Value::Float(1e300), Value::Float(3.0)]),
+        (
+            "float-offset",
+            vec![Value::Float(0.1 + 0.2), Value::Float(-65.61361699999998), Value::Float(43.42027300000001), Value::Float(5e-324)],
+        ),
+        (
+            "float-pairs",
+            vec![Value::List(
+                (0..40i64)
+                    .map(|i| {
+                        let x = -65.5 - i as f64 * 0.000137;
+                        let y = (43.25 + i as f64 * 0.000011) * 1.0000000000000002;
+                        Value::List(vec![Value::Float(x), Value::Float(y)])
+                    })
+                    .collect(),
+            )],
+        ),
         ("empty-values", vec![Value::Str(String::new()), Value::Bytes(Vec::new())]),
         ("str-unicode", vec![Value::Str("città 🦀 — naïve 日本".to_string())]),
         ("str-nul", vec![Value::Str("a\0b".to_string())]),

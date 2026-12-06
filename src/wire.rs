@@ -1,5 +1,5 @@
 //! Encoding primitives (SPEC §3): LEB128 varint, zigzag, tag byte.
-use crate::value::{Error, PARAM_EXT};
+use crate::value::{Error, PARAM_EXT, T_FLOAT};
 
 pub fn put_varint(out: &mut Vec<u8>, mut v: u64) {
     while v >= 0x80 {
@@ -30,25 +30,69 @@ pub fn dec_float_value(m: i64, s: u8) -> Option<f64> {
     Some(m as f64 / POW10[s as usize])
 }
 
-/// Shortest decimal that reads back exactly as `f`: (mantissa, scale). None if it does not fit §6.6.
-pub fn dec_float(f: f64) -> Option<(i64, u8)> {
+/// Value of a decimal float with offset (SPEC §6.6): the float64 whose bit pattern is that of
+/// `m / 10^s` plus `k`, modulo 2^64. None if the base is not a valid `32` or the result is not finite.
+pub fn dec_float_off_value(m: i64, s: u8, k: i64) -> Option<f64> {
+    let f = f64::from_bits(dec_float_value(m, s)?.to_bits().wrapping_add(k as u64));
+    f.is_finite().then_some(f)
+}
+
+/// Largest offset the encoder uses: with its sign it fits one zvarint byte.
+const DEC_OFF_MAX: u64 = 63;
+
+/// Shortest decimal at most `DEC_OFF_MAX` bit patterns away from `f`: (mantissa, scale, offset).
+/// Offset `0` is the decimal that reads back exactly as `f`. None if it does not fit §6.6.
+pub fn dec_float(f: f64) -> Option<(i64, u8, i64)> {
     if !f.is_finite() || (f == 0.0 && f.is_sign_negative()) {
         return None;
     }
-    // minimum scale s with m = round(f·10^s) exact. For |f·10^s| < 2^41 the error of the
-    // product is < 2^-11, so m is the only candidate integer; beyond that, the decimal form
-    // is no shorter than the 8 binary bytes and is abandoned.
+    // minimum scale s with m = round(f·10^s) exact or close. For |f·10^s| < 2^41 the error of
+    // the product is < 2^-11, so m is the only candidate integer; beyond that, the decimal form
+    // is no shorter than the 8 binary bytes and is abandoned. Below 2^41 two decimals of
+    // different scale are more than 2^11 bit patterns apart, so a close one is never preferred
+    // to an exact one.
+    // a decimal within DEC_OFF_MAX bit patterns is closer than this: a cheap test before the exact one.
+    // It is 0 for the smallest subnormals, which then take only an exact decimal
+    let near = f.abs() * (2.0 * (DEC_OFF_MAX + 1) as f64 * f64::EPSILON);
     for (s, &p) in POW10.iter().enumerate() {
         let x = f * p;
         if !(x.abs() < (1u64 << 41) as f64) {
             return None;
         }
         let m = x.round();
-        if m / p == f {
-            return Some((m as i64, s as u8));
+        let g = m / p;
+        // exact (k = 0) or close. With m = 0 only the exact +0.0 passes: |g - f| = |f| > near
+        if (g - f).abs() <= near {
+            let k = (f.to_bits() as i64).wrapping_sub(g.to_bits() as i64);
+            if k.unsigned_abs() <= DEC_OFF_MAX {
+                return Some((m as i64, s as u8, k));
+            }
         }
     }
     None
+}
+
+/// Writes a float (§6): decimal (§6.6) if shorter, then f32 when the value does not change,
+/// otherwise f64.
+pub fn put_float(out: &mut Vec<u8>, f: f64) {
+    let narrow = f as f32;
+    let bin_len = if f64::from(narrow) == f { 5 } else { 9 };
+    let dec = dec_float(f)
+        .filter(|&(m, _, k)| 2 + varint_len(((m << 1) ^ (m >> 63)) as u64) + usize::from(k != 0) < bin_len);
+    if let Some((m, s, k)) = dec {
+        put_tag(out, T_FLOAT, if k == 0 { 2 } else { 3 });
+        put_zvarint(out, m);
+        out.push(s);
+        if k != 0 {
+            put_zvarint(out, k);
+        }
+    } else if f64::from(narrow) == f {
+        put_tag(out, T_FLOAT, 0);
+        out.extend_from_slice(&narrow.to_le_bytes());
+    } else {
+        put_tag(out, T_FLOAT, 1);
+        out.extend_from_slice(&f.to_le_bytes());
+    }
 }
 
 pub fn varint_len(v: u64) -> usize {
@@ -164,14 +208,49 @@ mod dec_float_tests {
         }
         for f in vals {
             let got = dec_float(f);
-            if let Some((m, s)) = got {
-                assert_eq!(dec_float_value(m, s).unwrap().to_bits(), f.to_bits(), "{f}");
+            if let Some((m, s, k)) = got {
+                assert_eq!(dec_float_off_value(m, s, k).unwrap().to_bits(), f.to_bits(), "{f}");
+                assert!(k.unsigned_abs() <= DEC_OFF_MAX, "{f}");
             }
             match reference(f) {
-                Some((m, s)) if m.unsigned_abs() < 1 << 41 => assert_eq!(got, Some((m, s)), "{f:e}"),
+                Some((m, s)) if m.unsigned_abs() < 1 << 41 => assert_eq!(got, Some((m, s, 0)), "{f:e}"),
                 Some(_) => {}
-                None => assert_eq!(got, None, "{f:e}"),
+                None => assert!(got.is_none_or(|(_, _, k)| k != 0), "{f:e}"),
             }
         }
+    }
+
+    #[test]
+    fn offset_form() {
+        // 0.1 + 0.2 is one bit pattern above 0.3; the two noisy coordinates are 2 below and 1 above
+        assert_eq!(dec_float(0.1 + 0.2), Some((3, 1, 1)));
+        assert_eq!(dec_float(-65.61361699999998), Some((-65613617, 6, -2)));
+        assert_eq!(dec_float(43.42027300000001), Some((43420273, 6, 1)));
+        // exact decimals keep offset 0, and no decimal is close to an arbitrary float
+        assert_eq!(dec_float(-65.61), Some((-6561, 2, 0)));
+        assert_eq!(dec_float(std::f64::consts::PI), None);
+        // no offset from mantissa 0: the decoder would count it from +0.0
+        assert_eq!(dec_float(-5e-324), None);
+        assert_eq!(dec_float(5e-324), None);
+
+        // 6 bytes instead of 9; an exact decimal stays `32`
+        let mut out = Vec::new();
+        put_float(&mut out, 43.42027300000001);
+        assert_eq!(out, [0x33, 0xE2, 0xA9, 0xB4, 0x29, 0x06, 0x02]);
+        out.clear();
+        put_float(&mut out, 0.1 + 0.2);
+        assert_eq!(out, [0x33, 0x06, 0x01, 0x02]);
+        out.clear();
+        put_float(&mut out, 0.3);
+        assert_eq!(out, [0x32, 0x06, 0x01]);
+
+        assert_eq!(dec_float_off_value(3, 1, 1), Some(0.1 + 0.2));
+        assert_eq!(dec_float_off_value(3, 1, 0), Some(0.3));
+        // the result must be finite (the sum of the bit patterns wraps), and the base a valid `32`
+        assert_eq!(dec_float_off_value(1, 0, 0x4000_0000_0000_0000), None);
+        assert_eq!(dec_float_off_value(0, 0, -1), None);
+        assert_eq!(dec_float_off_value(1, 0, i64::MAX), Some(-0.9999999999999999));
+        assert_eq!(dec_float_off_value(1, 23, 1), None);
+        assert_eq!(dec_float_off_value((1 << 53) + 1, 0, 1), None);
     }
 }

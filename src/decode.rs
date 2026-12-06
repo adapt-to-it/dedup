@@ -334,6 +334,12 @@ fn scalar(r: &mut Reader, ty: u8, low: u8) -> Result<Value, Error> {
                 let s = r.u8()?;
                 crate::wire::dec_float_value(m, s).map(Value::Float).ok_or(Error::BadTag(tag))
             }
+            3 => {
+                let m = r.zvarint()?;
+                let s = r.u8()?;
+                let k = r.zvarint()?;
+                crate::wire::dec_float_off_value(m, s, k).map(Value::Float).ok_or(Error::BadTag(tag))
+            }
             _ => Err(Error::BadTag(tag)),
         },
         T_STR => {

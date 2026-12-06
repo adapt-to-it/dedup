@@ -145,33 +145,60 @@ fn level4_entropy() {
 fn float_exact_decimals() {
     // Every float must come back with the same bits, whatever form the encoder picks.
     let mut xs = vec![-65.61, 0.1, 0.5, 1.0, -0.0, 0.0, 1e22, 1e23, 1e-7, 123456.789, 3.141592653589793,
+        0.1 + 0.2, -65.61361699999998, 43.42027300000001, -5e-324, 1.1 * 3.0, 59.970000000000006,
         f64::MAX, f64::MIN_POSITIVE, 5e-324, 9007199254740993.0, -45.123456789012345, 2.5e-300, f64::NAN, f64::INFINITY];
     let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
     for i in 0..20_000 {
         x ^= x << 13; x ^= x >> 7; x ^= x << 17;
-        xs.push(if i % 2 == 0 { f64::from_bits(x) } else { (x % 2_000_000) as f64 / 10f64.powi((x % 9) as i32) - 1000.0 });
+        xs.push(match i % 3 {
+            0 => f64::from_bits(x),
+            1 => (x % 2_000_000) as f64 / 10f64.powi((x % 9) as i32) - 1000.0,
+            // a decimal moved by a few bit patterns, as arithmetic leaves it
+            _ => f64::from_bits((((x % 2_000_000) as f64 / 1e6 - 1.0).to_bits() as i64 + (x >> 40) as i64 % 80 - 40) as u64),
+        });
     }
-    let roots: Vec<Value> = xs.iter().map(|&f| Value::Float(f)).collect();
+    let mut roots: Vec<Value> = xs.iter().map(|&f| Value::Float(f)).collect();
+    // the same floats as coordinate pairs and triples: short lists inside a list
+    for n in [2, 3] {
+        roots.push(Value::List(xs.chunks_exact(n).map(|c| Value::List(c.iter().map(|&f| Value::Float(f)).collect())).collect()));
+    }
+    fn same(a: &Value, b: &Value) {
+        match (a, b) {
+            (Value::Float(p), Value::Float(q)) => assert_eq!(p.to_bits(), q.to_bits(), "{p} → {q}"),
+            (Value::List(p), Value::List(q)) => {
+                assert_eq!(p.len(), q.len());
+                p.iter().zip(q).for_each(|(x, y)| same(x, y));
+            }
+            _ => panic!("type changed"),
+        }
+    }
     for o in [EncodeOptions::default(), EncodeOptions { entropy: true, ..EncodeOptions::default() }] {
         let back = decode(&encode(&roots, &o)).expect("decode");
         assert_eq!(back.len(), roots.len());
-        for (a, b) in roots.iter().zip(&back) {
-            match (a, b) {
-                (Value::Float(p), Value::Float(q)) => assert_eq!(p.to_bits(), q.to_bits(), "{p} → {q}"),
-                _ => panic!("type changed"),
-            }
-        }
+        roots.iter().zip(&back).for_each(|(a, b)| same(a, b));
     }
     // -65.61 takes 4 bytes (tag, mantissa, scale) instead of 9
     let one = encode(&[Value::Float(-65.61)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
-    let wide = encode(&[Value::Float(f64::from_bits(0x4050_A000_0000_0001))], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    let wide = encode(&[Value::Float(std::f64::consts::PI)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
     assert_eq!(wide.len() - one.len(), 5);
+    // 43.42027300000001 is one bit pattern above 43.420273: 7 bytes instead of 9
+    let off = encode(&[Value::Float(43.42027300000001)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    assert_eq!(wide.len() - off.len(), 2);
 }
 
 /// Level 4, decoding directly from the columns: no altered byte or truncation may panic.
 #[test]
 fn l4_corrupted_never_panics() {
-    let r = sample();
+    let mut r = sample();
+    // coordinate pairs with offsets and nested short lists: tuple streams and the offset stream
+    r.push(Value::List(
+        (0..60)
+            .map(|i| {
+                let (x, y) = (-65.5 - i as f64 * 0.000137, (43.25 + i as f64 * 0.000011) * 1.0000000000000002);
+                Value::List(vec![Value::Float(x), Value::Float(y), Value::List(vec![Value::Int(i), s("a")])])
+            })
+            .collect(),
+    ));
     let o = EncodeOptions { entropy: true, value_refs: false, tokens: false, ..Default::default() };
     let b = encode(&r, &o);
     assert_eq!(decode(&b).unwrap(), r);

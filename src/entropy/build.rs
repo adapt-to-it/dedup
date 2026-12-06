@@ -1,8 +1,8 @@
 //! Direct decoding of level 4: values built from the columns, without reassembling the §6 bytes.
-use super::{check_consumed, open, Sink, UnpackSink, Walker, MAX_DEPTH};
+use super::{check_consumed, open, unzigzag, Sink, UnpackSink, Walker, MAX_DEPTH, OFFSET_PLANE, TUPLE_MAX};
 use crate::decode::{value_at, Scope};
 use crate::value::{Date, Error, Value};
-use crate::wire::{dec_float_value, Reader};
+use crate::wire::{dec_float_off_value, dec_float_value, Reader};
 
 /// Like `unpack` followed by reading §6, in a single pass.
 pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], scope: &Scope) -> Result<Vec<Value>, Error> {
@@ -10,15 +10,15 @@ pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], sco
     let mut w = Walker::new(sink, shape_lens);
     let mut out = Vec::with_capacity(w.cap(0, roots));
     for _ in 0..roots {
-        out.push(w.build(0, 0, scope)?);
+        out.push(w.build(0, 0, scope, false)?);
     }
     check_consumed(&w, count)?;
     Ok(out)
 }
 
 impl Walker<'_, UnpackSink> {
-    /// A value (§6) read from logical stream `stream`.
-    fn build(&mut self, stream: usize, depth: usize, scope: &Scope) -> Result<Value, Error> {
+    /// A value (§6) read from logical stream `stream`; `in_list` as in `value`.
+    fn build(&mut self, stream: usize, depth: usize, scope: &Scope, in_list: bool) -> Result<Value, Error> {
         if depth > MAX_DEPTH {
             return Err(Error::BadBlock);
         }
@@ -30,13 +30,13 @@ impl Walker<'_, UnpackSink> {
                 self.sink.get(stream)?;
                 return self.marker_value(stream, tag);
             }
-            0x3 if low <= 2 => {
+            0x3 if low <= 3 => {
                 self.sink.get(stream)?;
-                return if low == 2 { self.dec_value(stream, tag) } else { self.float_value(stream, low) };
+                return if low >= 2 { self.dec_value(stream, tag) } else { self.float_value(stream, low) };
             }
             0x7 | 0x8 | 0x9 => {
                 self.sink.get(stream)?;
-                return self.container(stream, ty, low, depth, scope);
+                return self.container(stream, ty, low, depth, scope, in_list);
             }
             _ => {}
         }
@@ -115,23 +115,41 @@ impl Walker<'_, UnpackSink> {
         }
     }
 
-    /// `32`: scale from the stream, mantissa as a delta in the planes, as in `dec_float`.
+    /// `32`/`33`: scale from the stream, mantissa as a delta in the planes and offset of a `33`
+    /// in the offset plane, as in `dec_float`.
     fn dec_value(&mut self, stream: usize, tag: u8) -> Result<Value, Error> {
-        let prec = self.prec_dec.get(stream);
         let s = self.sink.get(stream)?;
-        let m = prec.wrapping_add(self.read_delta(stream)?);
+        let m = self.prec_dec.get(stream).wrapping_add(self.read_delta(stream)?);
         self.prec_dec.set(stream, m);
-        dec_float_value(m, s).map(Value::Float).ok_or(Error::BadTag(tag))
+        let f = if tag == 0x33 {
+            let p = self.plane(stream, OFFSET_PLANE);
+            let (mut z, mut shift) = (0u64, 0);
+            self.move_varint(p, |_, b| {
+                z |= ((b & 0x7F) as u64) << shift;
+                shift += 7;
+            })?;
+            dec_float_off_value(m, s, unzigzag(z))
+        } else {
+            dec_float_value(m, s)
+        };
+        f.map(Value::Float).ok_or(Error::BadTag(tag))
     }
 
     /// `7` list, `8` free map, `9` object with shape: children read as in `value`.
-    fn container(&mut self, stream: usize, ty: u8, low: u8, depth: usize, scope: &Scope) -> Result<Value, Error> {
+    fn container(&mut self, stream: usize, ty: u8, low: u8, depth: usize, scope: &Scope, in_list: bool) -> Result<Value, Error> {
         match ty {
             0x7 => {
                 let n = self.param(stream, low, false)?;
                 let mut items = Vec::with_capacity(self.cap(stream, n));
-                for _ in 0..n {
-                    items.push(self.build(stream, depth + 1, scope)?);
+                if in_list && (2..=TUPLE_MAX).contains(&n) {
+                    for i in 0..n as usize {
+                        let t = self.tuple(stream, i);
+                        items.push(self.build(t, depth + 1, scope, true)?);
+                    }
+                } else {
+                    for _ in 0..n {
+                        items.push(self.build(stream, depth + 1, scope, true)?);
+                    }
                 }
                 Ok(Value::List(items))
             }
@@ -141,7 +159,7 @@ impl Walker<'_, UnpackSink> {
                 for _ in 0..n {
                     let k = self.varint(stream, false)?;
                     let key = scope.get_key(k)?.to_owned();
-                    pairs.push((key, self.build(stream, depth + 1, scope)?));
+                    pairs.push((key, self.build(stream, depth + 1, scope, false)?));
                 }
                 Ok(Value::Map(pairs))
             }
@@ -157,7 +175,7 @@ impl Walker<'_, UnpackSink> {
                     let col = self.column(s, i);
                     let k = *shape.get(i).ok_or(Error::BadIndex)?;
                     let key = scope.get_key(k as u64)?.to_owned();
-                    pairs.push((key, self.build(col, depth + 1, scope)?));
+                    pairs.push((key, self.build(col, depth + 1, scope, false)?));
                 }
                 Ok(Value::Map(pairs))
             }
