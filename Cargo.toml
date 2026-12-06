@@ -25,4 +25,4 @@ zstd = "0.13"
 brotli = "8"
 
 [workspace]
-members = ["bindings/python", "bindings/node", "bindings/wasm", "bindings/c"]
+members = ["bindings/python", "bindings/node", "bindings/wasm", "bindings/c", "playground"]
