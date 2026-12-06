@@ -86,76 +86,75 @@ JSON+zstd (level 3), MessagePack (`rmp-serde`); and, as stronger settings, zstd 
 Brotli quality 11 on JSON, and zstd on MessagePack. Times are the median of 5 runs and include
 parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_corpus.md).
 
-![Size relative to compact JSON per document for deDUP L4, JSON+zstd, JSON+gzip and MessagePack](docs/charts/size.svg)
+![Size relative to compact JSON per document for deDUP L4, JSON+zstd, JSON+gzip, MessagePack, JSON+zstd-19, JSON+brotli-11 and MessagePack+zstd-19](docs/charts/size.svg)
 
 **Size relative to compact JSON** (lower is better; best per row in bold):
 
-| document | JSON size | MessagePack | JSON+gzip | JSON+zstd | deDUP L4 |
-|---|--:|--:|--:|--:|--:|
-| citm_catalog | 500 KB | 68.5% | 3.2% | 2.5% | **1.9%** |
-| instruments | 108 KB | 78.1% | 2.7% | 2.9% | **2.7%** |
-| twitter | 467 KB | 86.0% | 9.5% | 8.8% | **8.0%** |
-| apache_builds | 95 KB | 88.8% | 10.9% | 12.2% | **8.4%** |
-| random | 461 KB | 82.4% | 15.1% | 14.1% | **9.6%** |
-| gsoc-2018 | 3.1 MB | 97.5% | 33.3% | 14.9% | **12.9%** |
-| amazon_cellphones | 278 KB | 97.1% | 17.3% | 18.2% | **15.4%** |
-| canada | 2.1 MB | 51.2% | 26.5% | 27.3% | **15.9%** |
-| marine_ik | 1.8 MB | 83.9% | 22.4% | 23.7% | **16.6%** |
-| github_events | 53 KB | 91.8% | 17.8% | 17.3% | **16.9%** |
-| update-center | 533 KB | 89.3% | 22.2% | 21.9% | **18.8%** |
-| mesh | 651 KB | 63.6% | 28.5% | 28.3% | **19.2%** |
-| semanticscholar-corpus | 8.6 MB | 93.4% | 40.9% | 39.6% | **31.5%** |
-| numbers | 150 KB | 60.0% | 45.6% | 45.1% | **35.7%** |
-| **whole corpus** | **18.9 MB** | **85.9%** | **32.2%** | **28.7%** | **22.1%** |
+| document | JSON size | MessagePack | JSON+gzip | JSON+zstd | JSON+zstd-19 | JSON+brotli-11 | MessagePack+zstd-19 | deDUP L4 |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| citm_catalog | 500 KB | 68.5% | 3.2% | 2.5% | 1.7% | **1.6%** | 1.8% | 1.9% |
+| instruments | 108 KB | 78.1% | 2.7% | 2.9% | 2.2% | **2.0%** | 2.3% | 2.7% |
+| twitter | 467 KB | 86.0% | 9.5% | 8.8% | 7.7% | **6.8%** | 8.0% | 8.0% |
+| apache_builds | 95 KB | 88.8% | 10.9% | 12.2% | 10.1% | 9.6% | 12.0% | **8.4%** |
+| random | 461 KB | 82.4% | 15.1% | 14.1% | 10.2% | **9.5%** | 10.3% | 9.6% |
+| gsoc-2018 | 3.1 MB | 97.5% | 33.3% | 14.9% | 11.8% | **11.3%** | 12.1% | 12.9% |
+| amazon_cellphones | 278 KB | 97.1% | 17.3% | 18.2% | 15.2% | **14.4%** | 16.3% | 15.4% |
+| canada | 2.1 MB | 51.2% | 26.5% | 27.3% | 20.7% | 20.9% | 19.7% | **15.9%** |
+| marine_ik | 1.8 MB | 83.9% | 22.4% | 23.7% | 17.1% | **16.4%** | 23.1% | 16.6% |
+| github_events | 53 KB | 91.8% | 17.8% | 17.3% | 15.7% | **14.1%** | 16.9% | 16.9% |
+| update-center | 533 KB | 89.3% | 22.2% | 21.9% | 18.3% | **17.2%** | 19.5% | 18.8% |
+| mesh | 651 KB | 63.6% | 28.5% | 28.3% | 22.4% | 21.7% | 23.3% | **19.2%** |
+| semanticscholar-corpus | 8.6 MB | 93.4% | 40.9% | 39.6% | 33.4% | **30.1%** | 33.7% | 31.5% |
+| numbers | 150 KB | 60.0% | 45.6% | 45.1% | 37.1% | 40.5% | 49.7% | **35.7%** |
+| **whole corpus** | **18.9 MB** | 85.9% | 32.2% | 28.7% | 23.4% | **21.8%** | 24.3% | 22.1% |
 
-![Encode and decode time per document on a logarithmic scale for deDUP L4, JSON+zstd, JSON+gzip and MessagePack](docs/charts/time.svg)
+![Encode and decode time per document on a logarithmic scale for deDUP L4, JSON+zstd, JSON+gzip, MessagePack, JSON+zstd-19, JSON+brotli-11 and MessagePack+zstd-19](docs/charts/time.svg)
 
-**Speed, whole corpus** (sum over the 14 documents):
+**Size and speed, whole corpus** (sum over the 14 documents):
 
-| format | encode ms | decode ms |
-|---|--:|--:|
-| JSON | 20.9 | 64.2 |
-| MessagePack | 10.1 | 52.2 |
-| JSON+gzip | 434.9 | 121.5 |
-| JSON+zstd | 80.1 | 87.3 |
-| deDUP L4 | 157.7 | 45.4 |
+| format | size | encode ms | decode ms |
+|---|--:|--:|--:|
+| JSON | 100.0% | 20.9 | 64.2 |
+| MessagePack | 85.9% | 10.1 | 52.2 |
+| JSON+gzip | 32.2% | 434.9 | 121.5 |
+| JSON+zstd | 28.7% | 80.1 | 87.3 |
+| JSON+zstd-19 | 23.4% | 5604 | 88.9 |
+| JSON+brotli-11 | 21.8% | 19862 | 135.0 |
+| MessagePack+zstd-19 | 24.3% | 4277 | 78.3 |
+| deDUP L4 | 22.1% | 157.7 | 45.4 |
 
 Decoding deDUP L4 is about 1.4× faster than parsing uncompressed JSON and about 15% faster than
 MessagePack in aggregate (faster on 9 of the 14 documents), while transferring less than a quarter
 of the bytes. Encoding is about 2.8× faster than JSON+gzip and about 2.0× slower than JSON+zstd at
 level 3.
 
-**Stronger compressor settings, whole corpus.** At their highest settings the byte compressors
-close the size gap: Brotli quality 11 on JSON is slightly smaller than deDUP L4 in aggregate, at
-more than 100 times the encoding time.
-
-| format | size | encode ms | decode ms | deDUP L4 smaller on |
-|---|--:|--:|--:|--:|
-| JSON+zstd-19 | 23.4% | 5604 | 88.9 | 7 of 14 |
-| JSON+brotli-11 | 21.8% | 19862 | 135.0 | 4 of 14 |
-| MessagePack+zstd-19 | 24.3% | 4277 | 78.3 | 11 of 14 |
-| deDUP L4 | 22.1% | 158 | 45.4 |  |
+**Stronger compressor settings.** At their highest settings the byte compressors close the size
+gap: Brotli quality 11 on JSON is slightly smaller than deDUP L4 in aggregate, at more than 100
+times the encoding time. deDUP L4 is the smaller of the two on 7 of the 14 documents against
+JSON+zstd-19, on 4 against JSON+Brotli-11 and on 11 against MessagePack+zstd-19.
 
 **Small messages.** Each record of the six documents that hold a list of records, encoded as a
 message of its own (sizes relative to compact JSON; full results:
 [bench_corpus_small.md](bench_corpus_small.md)). The zstd dictionary is trained on other records
 of the same document and has to be shared with the reader in advance.
 
-| dataset | records | mean JSON size | MessagePack | JSON+zstd-19 | deDUP L4 | JSON+zstd-19+dict |
-|---|--:|--:|--:|--:|--:|--:|
-| instruments | 120 | 73 B | 72.5% | 94.0% | 84.7% | 37.1% |
-| apache_builds | 437 | 106 B | 89.6% | 86.2% | 93.4% | 33.7% |
-| random | 500 | 460 B | 82.5% | 71.3% | 83.1% | 16.6% |
-| semanticscholar-corpus | 1000 | 1658 B | 93.3% | 55.3% | 64.5% | 36.4% |
-| citm_catalog | 121 | 1869 B | 68.3% | 15.9% | 18.4% | 6.0% |
-| twitter | 50 | 4746 B | 86.1% | 32.4% | 38.5% | 12.5% |
-| **all records** | **2228** | | **89.1%** | **51.6%** | **60.0%** | **29.3%** |
+| dataset | records | mean JSON size | MessagePack | JSON+zstd-19 | JSON+brotli-11 | deDUP L4 | JSON+zstd-3+dict | JSON+zstd-19+dict |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| instruments | 120 | 73 B | 72.5% | 94.0% | 97.8% | 84.7% | 31.7% | 37.1% |
+| apache_builds | 437 | 106 B | 89.6% | 86.2% | 82.9% | 93.4% | 39.0% | 33.7% |
+| random | 500 | 460 B | 82.5% | 71.3% | 58.5% | 83.1% | 19.8% | 16.6% |
+| semanticscholar-corpus | 1000 | 1658 B | 93.3% | 55.3% | 46.0% | 64.5% | 40.4% | 36.4% |
+| citm_catalog | 121 | 1869 B | 68.3% | 15.9% | 13.9% | 18.4% | 8.6% | 6.0% |
+| twitter | 50 | 4746 B | 86.1% | 32.4% | 26.7% | 38.5% | 15.4% | 12.5% |
+| **all records** | **2228** | | **89.1%** | **51.6%** | **43.1%** | **60.0%** | **32.9%** | **29.3%** |
+
+![Size of single-record messages relative to compact JSON for MessagePack, JSON+zstd-19, JSON+brotli-11, deDUP L4 and JSON+zstd-19 with a shared dictionary](docs/charts/small.svg)
 
 A self-contained message of one record has little to deduplicate. In aggregate deDUP L4 is
 smaller than MessagePack, though not on the three datasets with records under 500 bytes; it is
 larger than JSON+zstd-19 (60.0% against 51.6%) and than JSON+Brotli-11 (43.1%), and a shared
-dictionary is far ahead (29.3%). Encoding all the records
-takes 45 ms with deDUP L4 against 287 ms with zstd-19; decoding takes 16 ms against 19 ms.
+dictionary is far ahead (29.3%). Encoding all the records takes 45 ms with deDUP L4 against
+287 ms with zstd-19; decoding takes 16 ms against 19 ms.
 
 ## 4. Limitations
 
@@ -219,7 +218,7 @@ mkdir -p corpus && for f in amazon_cellphones.ndjson apache_builds.json canada.j
   random.json semanticscholar-corpus.json twitter.json update-center.json; do
   cp corpus-src/jsonexamples/$f corpus/; done
 cargo run --release --example bench -- --corpus corpus
-python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md
+python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md and bench_corpus_small.md
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),
