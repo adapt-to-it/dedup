@@ -1,4 +1,6 @@
-//! Contribution of references and tokens per corpus file (L4). Usage: `cargo run --release --example ablation -- corpus`
+//! What each part of deDUP contributes, per corpus file, relative to compact JSON: the legend sections one
+//! at a time, level 4, and level 3 followed by zstd. Writes bench_ablation.md.
+//! Usage: `cargo run --release --example ablation -- corpus [--runs N]`
 use dedup::{encode, EncodeOptions, Value};
 use serde_json::Value as Json;
 use std::time::Instant;
@@ -45,25 +47,75 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
 }
 
 
+fn median_ms(runs: usize, mut f: impl FnMut()) -> f64 {
+    let mut t: Vec<f64> = (0..runs).map(|_| { let s = Instant::now(); f(); s.elapsed().as_secs_f64() * 1e3 }).collect();
+    t.sort_by(|a, b| a.total_cmp(b));
+    t[runs / 2]
+}
+
 fn main() {
-    let dir = std::env::args().nth(1).unwrap_or("corpus".into()); let only = std::env::var("ONLY").ok();
-    let mut files: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dir = args.first().cloned().unwrap_or("corpus".into());
+    let runs = args.iter().position(|a| a == "--runs").and_then(|i| args.get(i + 1)?.parse().ok()).unwrap_or(5usize).max(1);
+    let mut files: Vec<_> = std::fs::read_dir(&dir).expect("corpus directory").map(|e| e.unwrap().path()).collect();
     files.sort();
-    println!("{:24} {:>8} {:>8} {:>8} {:>8}   ms all/no-tok", "file", "all", "no-tok", "no-ref", "none");
-    for p in files { if let Some(o) = &only { if !p.to_string_lossy().contains(o.as_str()) { continue; } }
+
+    let off = EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() };
+    let l3 = EncodeOptions::default();
+    let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+    let steps = [
+        ("keys in the legend", off.clone()),
+        ("+ shapes", EncodeOptions { shapes: true, ..off.clone() }),
+        ("+ value references", EncodeOptions { shapes: true, value_refs: true, ..off.clone() }),
+        ("+ tokens (L3)", l3.clone()),
+        ("+ columns and entropy (L4)", l4.clone()),
+    ];
+    // L4 drops value references and tokens (src/encode.rs): its legend is keys and shapes, as in `l1`.
+    let l1 = EncodeOptions { shapes: true, ..off.clone() };
+    let names = ["shapes + zstd-3", "shapes + zstd-19", "L3 + zstd-3", "L3 + zstd-19"];
+
+    let mut md = format!("# deDUP ablation on the simdjson-data corpus\n\nSizes relative to compact JSON. Level 4 drops value references and tokens: its legend holds keys and shapes only, like the \"+ shapes\" column, which is therefore the fair input for a byte compressor. Timings are encode times, the median of {runs} run(s), summed over the documents; the zstd rows include the deDUP encoding.\n\n");
+    md += "| document | JSON bytes |";
+    for (n, _) in &steps { md += &format!(" {n} |"); }
+    for n in names { md += &format!(" {n} |"); }
+    md += "\n|---|--:|"; md += &"--:|".repeat(steps.len() + names.len()); md += "\n";
+
+    let mut json_total = 0usize;
+    let mut tot = vec![0usize; steps.len() + names.len()];
+    let mut ms = [0f64; 7]; // as `timed` below
+    for p in files {
         let text = std::fs::read_to_string(&p).unwrap();
-        let roots: Vec<Value> = if p.extension().map_or(false, |e| e == "ndjson") {
-            text.lines().filter(|l| !l.trim().is_empty()).map(|l| to_dedup(&serde_json::from_str::<Json>(l).unwrap())).collect()
+        let docs: Vec<Json> = if p.extension().map_or(false, |e| e == "ndjson") {
+            text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect()
         } else {
-            vec![to_dedup(&serde_json::from_str::<Json>(&text).unwrap())]
+            vec![serde_json::from_str(&text).unwrap()]
         };
-        let base = EncodeOptions { entropy: true, ..EncodeOptions::default() };
-        let run = |o: EncodeOptions| { let t = Instant::now(); let n = encode(&roots, &o).len(); (n, t.elapsed().as_secs_f64() * 1e3) };
-        let pct = |n: usize| 100.0 * n as f64 / text.len() as f64;
-        let a = run(base.clone());
-        let b = run(EncodeOptions { tokens: false, ..base.clone() });
-        let c = run(EncodeOptions { value_refs: false, ..base.clone() });
-        let d = run(EncodeOptions { tokens: false, value_refs: false, ..base.clone() });
-        println!("{:24} {:7.1}% {:7.1}% {:7.1}% {:7.1}%   {:6.0} / {:6.0}", p.file_stem().unwrap().to_string_lossy(), pct(a.0), pct(b.0), pct(c.0), pct(d.0), a.1, b.1);
+        let jl: usize = docs.iter().map(|j| serde_json::to_vec(j).unwrap().len()).sum();
+        let roots: Vec<Value> = docs.iter().map(to_dedup).collect();
+        let mut sizes: Vec<usize> = steps.iter().map(|(_, o)| encode(&roots, o).len()).collect();
+        for (o, level) in [(&l1, 3), (&l1, 19), (&l3, 3), (&l3, 19)] {
+            sizes.push(zstd::bulk::compress(&encode(&roots, o), level).unwrap().len());
+        }
+        let timed: [(&EncodeOptions, i32); 7] = [(&l1, 0), (&l3, 0), (&l4, 0), (&l1, 3), (&l1, 19), (&l3, 3), (&l3, 19)];
+        for (t, (o, level)) in ms.iter_mut().zip(timed) {
+            *t += median_ms(runs, || { let b = encode(&roots, o); if level > 0 { zstd::bulk::compress(&b, level).unwrap(); } });
+        }
+
+        let name = p.file_stem().unwrap().to_string_lossy().to_string();
+        md += &format!("| {name} | {jl} |");
+        for (i, n) in sizes.iter().enumerate() { tot[i] += n; md += &format!(" {:.1}% |", 100.0 * *n as f64 / jl as f64); }
+        md += "\n";
+        json_total += jl;
+        println!("{name} done");
     }
+    md += &format!("| **whole corpus** | **{json_total}** |");
+    for n in &tot { md += &format!(" **{:.1}%** |", 100.0 * *n as f64 / json_total as f64); }
+    md += "\n\n| encoding | encode ms |\n|---|--:|\n";
+    let timed = ["shapes (keys and shapes)", "L3", "L4", "shapes + zstd-3", "shapes + zstd-19", "L3 + zstd-3", "L3 + zstd-19"];
+    for (n, t) in timed.iter().zip(ms) { md += &format!("| {n} | {t:.1} |\n"); }
+
+    print!("\n{md}");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("bench_ablation.md");
+    std::fs::write(&path, md).expect("write bench_ablation.md");
+    println!("wrote {}", path.display());
 }

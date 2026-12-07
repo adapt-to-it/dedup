@@ -88,7 +88,8 @@ finds repetitions (hashing, SIMD, heuristics) is not normative.
 Pro, Rust release build. Baselines: compact JSON with `serde_json`, JSON+gzip (level 6),
 JSON+zstd (level 3), MessagePack (`rmp-serde`); and, as stronger settings, zstd level 19 and
 Brotli quality 11 on JSON, and zstd on MessagePack. Times are the median of 5 runs and include
-parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_corpus.md).
+parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_corpus.md); the contribution of each level is in
+[bench_ablation.md](bench_ablation.md).
 
 ![Size relative to compact JSON per document for deDUP L4, JSON+zstd, JSON+gzip, MessagePack, JSON+zstd-19, JSON+brotli-11 and MessagePack+zstd-19](docs/charts/size.svg)
 
@@ -226,6 +227,7 @@ mkdir -p corpus && for f in amazon_cellphones.ndjson apache_builds.json canada.j
   cp corpus-src/jsonexamples/$f corpus/; done
 cargo run --release --example bench -- --corpus corpus
 python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md and bench_corpus_small.md
+cargo run --release --example ablation -- corpus   # contribution of each level: bench_ablation.md
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),
