@@ -12,3 +12,6 @@ bindings/*/NOTICE
 
 # Drafts of launch posts, kept local
 /launch/
+
+# macOS Finder metadata
+.DS_Store
