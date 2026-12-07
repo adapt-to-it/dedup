@@ -127,6 +127,11 @@ def size_chart(rows, total, order, series, last, sub, note, title):
     return svg(w, h, b, title + ": " + ", ".join(s for s, _ in series))
 
 
+def ms(v):
+    """Milliseconds with the precision the bar can carry: 0.42, 3.7, 158."""
+    return f"{v:.2f} ms" if v < 1 else f"{v:.1f} ms" if v < 100 else f"{v:.0f} ms"
+
+
 def time_chart(rows, total, order, series):
     w, left, gap_mid, right = 1000, 150, 56, 24
     panel = (w - left - gap_mid - right) / 2
@@ -160,10 +165,13 @@ def time_chart(rows, total, order, series):
                 cls = "lab total" if g == "whole corpus" else "lab"
                 b.append(f'<text class="{cls}" x="{left - 10}" y="{y + GROUP / 2 - PAD / 2 + 4:.1f}" text-anchor="end">{SHORT.get(g, g)}</text>')
             for i, (s, slot) in enumerate(series):
-                b.append(bar(x0, y + i * (BAR + GAP), sx(data[s][key]), BAR, f"s{slot}"))
+                by = y + i * (BAR + GAP)
+                b.append(bar(x0, by, sx(data[s][key]), BAR, f"s{slot}"))
+                if s == "deDUP L4":
+                    b.append(f'<text class="val" x="{x0 + sx(data[s][key]) + 5:.1f}" y="{by + BAR:.1f}">{ms(data[s][key])}</text>')
             y += GROUP
         b.append(f'<line class="axis" x1="{x0}" y1="{top - 6}" x2="{x0}" y2="{bottom}"/>')
-    b.append(f'<text class="sub" x="{w}" y="{h - 4}" text-anchor="end">Raw timings in bench_corpus.md.</text>')
+    b.append(f'<text class="sub" x="{w}" y="{h - 4}" text-anchor="end">Labels: deDUP L4. Raw timings in bench_corpus.md.</text>')
     return svg(w, h, b, "Encode and decode time per document, log scale: " + ", ".join(s for s, _ in series))
 
 
@@ -177,7 +185,7 @@ def main():
             rows, total, order, SERIES, "whole corpus",
             "simdjson-data corpus, 14 documents · bars show % of the compact JSON size",
             "Labels: deDUP L4. Full table in README §3.", "Size relative to compact JSON per document")),
-        ("time.svg", time_chart(rows, total, order, SERIES)),
+        ("time.svg", time_chart(rows, total, sorted(rows, key=lambda d: rows[d]["deDUP L4"]["enc"]), SERIES)),
         ("small.svg", size_chart(
             small, small_total, sorted(small, key=ratio(small)), SMALL, "all records",
             "One record per message, six datasets · bars show % of the compact JSON size · "
