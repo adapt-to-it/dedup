@@ -31,7 +31,8 @@ text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Ar
 .sub, .tick, .lab2 { font-size: 12px; fill: var(--text-secondary); }
 .lab { font-size: 13px; }
 .lab.total { font-weight: 600; }
-.val { font-size: 11px; fill: var(--text-secondary); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.val { font-size: 10px; fill: var(--text-secondary); paint-order: stroke; stroke: var(--surface); stroke-width: 3px; }
+.val.own { font-weight: 600; fill: var(--text-primary); }
 .leg { font-size: 13px; }
 .grid { stroke: var(--grid); stroke-width: 1; }
 .axis { stroke: var(--axis); stroke-width: 1; }
@@ -85,12 +86,18 @@ def svg(w, h, body, title):
             f'<g class="root">{"".join(body)}</g></svg>\n')
 
 
-BAR, GAP, PAD = 6, 2, 14
+BAR, GAP, PAD = 9, 3, 14
+
+
+def val(x, y, s, text):
+    """Small label after a bar: value and format name; deDUP in bold."""
+    cls = "val own" if s == "deDUP L4" else "val"
+    return f'<text class="{cls}" x="{x + 5:.1f}" y="{y + BAR - 1:.1f}">{text} {s}</text>'
 
 
 def size_chart(rows, total, order, series, last, sub, note, title):
     """Bars in % of the compact JSON size: one group per dataset, then the group `last` with the totals."""
-    w, left, right = 900, 170, 60
+    w, left, right = 960, 170, 150
     plot = w - left - right
     GROUP = len(series) * BAR + (len(series) - 1) * GAP + PAD
     groups = order + [last]
@@ -115,20 +122,24 @@ def size_chart(rows, total, order, series, last, sub, note, title):
         js = data["JSON"]["bytes"]
         cls = "lab total" if g == last else "lab"
         b.append(f'<text class="{cls}" x="{left - 10}" y="{y + GROUP / 2 - PAD / 2 + 4:.1f}" text-anchor="end">{SHORT.get(g, g)}</text>')
-        for i, (s, slot) in enumerate(series):
-            pct = 100 * data[s]["bytes"] / js
+        pcts = sorted((100 * data[s]["bytes"] / js, s, slot) for s, slot in series)
+        for i, (pct, s, slot) in enumerate(pcts):
             by = y + i * (BAR + GAP)
             b.append(bar(left, by, sx(pct), BAR, f"s{slot}"))
-            if s == "deDUP L4":
-                b.append(f'<text class="val" x="{left + sx(pct) + 5:.1f}" y="{by + BAR:.1f}">{pct:.1f}%</text>')
+            b.append(val(left + sx(pct), by, s, f"{pct:.1f}%"))
         y += GROUP
     b.append(f'<line class="axis" x1="{left}" y1="{top - 6}" x2="{left}" y2="{bottom}"/>')
     b.append(f'<text class="sub" x="{w}" y="{h - 4}" text-anchor="end">{note}</text>')
     return svg(w, h, b, title + ": " + ", ".join(s for s, _ in series))
 
 
+def ms(v):
+    """Milliseconds with the precision the bar can carry: 0.42, 3.7, 158."""
+    return f"{v:.2f} ms" if v < 1 else f"{v:.1f} ms" if v < 100 else f"{v:.0f} ms"
+
+
 def time_chart(rows, total, order, series):
-    w, left, gap_mid, right = 1000, 150, 56, 24
+    w, left, gap_mid, right = 1100, 150, 130, 24
     panel = (w - left - gap_mid - right) / 2
     GROUP = len(series) * BAR + (len(series) - 1) * GAP + PAD
     groups = order + ["whole corpus"]
@@ -159,11 +170,13 @@ def time_chart(rows, total, order, series):
             if p == 0:
                 cls = "lab total" if g == "whole corpus" else "lab"
                 b.append(f'<text class="{cls}" x="{left - 10}" y="{y + GROUP / 2 - PAD / 2 + 4:.1f}" text-anchor="end">{SHORT.get(g, g)}</text>')
-            for i, (s, slot) in enumerate(series):
-                b.append(bar(x0, y + i * (BAR + GAP), sx(data[s][key]), BAR, f"s{slot}"))
+            for i, (t, s, slot) in enumerate(sorted((data[s][key], s, slot) for s, slot in series)):
+                by = y + i * (BAR + GAP)
+                b.append(bar(x0, by, sx(t), BAR, f"s{slot}"))
+                b.append(val(x0 + sx(t), by, s, ms(t)))
             y += GROUP
         b.append(f'<line class="axis" x1="{x0}" y1="{top - 6}" x2="{x0}" y2="{bottom}"/>')
-    b.append(f'<text class="sub" x="{w}" y="{h - 4}" text-anchor="end">Raw timings in bench_corpus.md.</text>')
+    b.append(f'<text class="sub" x="{w}" y="{h - 4}" text-anchor="end">Bars sorted from fastest to slowest in each group. Raw timings in bench_corpus.md.</text>')
     return svg(w, h, b, "Encode and decode time per document, log scale: " + ", ".join(s for s, _ in series))
 
 
@@ -176,13 +189,13 @@ def main():
         ("size.svg", size_chart(
             rows, total, order, SERIES, "whole corpus",
             "simdjson-data corpus, 14 documents · bars show % of the compact JSON size",
-            "Labels: deDUP L4. Full table in README §3.", "Size relative to compact JSON per document")),
-        ("time.svg", time_chart(rows, total, order, SERIES)),
+            "Bars sorted from smallest to largest in each group. Full table in README §3.", "Size relative to compact JSON per document")),
+        ("time.svg", time_chart(rows, total, sorted(rows, key=lambda d: rows[d]["deDUP L4"]["enc"]), SERIES)),
         ("small.svg", size_chart(
             small, small_total, sorted(small, key=ratio(small)), SMALL, "all records",
             "One record per message, six datasets · bars show % of the compact JSON size · "
             "+dict needs a dictionary shared in advance",
-            "Labels: deDUP L4. Full table in README §3.", "Size of single-record messages relative to compact JSON")),
+            "Bars sorted from smallest to largest in each group. Full table in README §3.", "Size of single-record messages relative to compact JSON")),
     )
     os.makedirs(OUT, exist_ok=True)
     for name, text in charts:
