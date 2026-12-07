@@ -91,6 +91,12 @@ Brotli quality 11 on JSON, and zstd on MessagePack. Times are the median of 5 ru
 parsing into an in-memory tree on decode. Full results: [bench_corpus.md](bench_corpus.md); the contribution of each level is in
 [bench_ablation.md](bench_ablation.md).
 
+**OpenZL.** [OpenZL](https://github.com/meta/openzl) 0.3.0 has no JSON parser, so JSON goes
+through its generic graph. Even trained on each document itself (training not counted), it reaches
+25.8% on the whole corpus against 22.1% for deDUP L4; deDUP L4 is smaller on 11 of 14 documents (OpenZL wins on citm_catalog, github_events and
+instruments).
+Details: [bench_openzl.md](bench_openzl.md).
+
 ![Size relative to compact JSON per document for deDUP L4, JSON+zstd, JSON+gzip, MessagePack, JSON+zstd-19, JSON+brotli-11 and MessagePack+zstd-19](docs/charts/size.svg)
 
 **Size relative to compact JSON** (lower is better; best per row in bold):
@@ -228,6 +234,8 @@ mkdir -p corpus && for f in amazon_cellphones.ndjson apache_builds.json canada.j
 cargo run --release --example bench -- --corpus corpus
 python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md and bench_corpus_small.md
 cargo run --release --example ablation -- corpus   # contribution of each level: bench_ablation.md
+cargo run --release --example bench -- --corpus corpus --dump-json dump   # the JSON measured above
+python3 scripts/bench_openzl.py path/to/zli dump   # OpenZL (CLI built from source): bench_openzl.md
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),

@@ -141,6 +141,7 @@ runs, decode time includes building the in-memory tree):
 | JSON+zstd-19 | 23.4% | 5604 ms | 88.9 ms |
 | JSON+Brotli-11 | 21.8% | 19862 ms | 135.0 ms |
 | **deDUP L4** | **22.1%** | **157.7 ms** | **45.4 ms** |
+| OpenZL 0.3.0, trained per document | 25.8% | 232.2 ms | 78.5 ms |
 
 ![Encode and decode time per document](charts/time.svg)
 
@@ -158,6 +159,12 @@ It wins clearly on documents with structure and numbers: `canada` and `mesh` (li
 coordinates, where tuples and byte planes help), `numbers`, and `apache_builds` (repeated
 records). Where Brotli-11 wins, it is by up to 3 points, on text-heavy documents such as
 `twitter`, `github_events` and `semanticscholar-corpus`.
+
+[OpenZL](https://github.com/meta/openzl), Meta's format-aware compression framework, is the
+closest idea. Version 0.3.0 has no JSON parser, so JSON goes through its generic graph; the row
+above is trained on each document itself, with the training time (seconds to minutes) left out.
+deDUP L4 is smaller on 11 of the 14 documents; OpenZL wins on `citm_catalog`, `github_events`
+and `instruments`. Details in [bench_openzl.md](../bench_openzl.md).
 
 ## 5. Where it does not win
 
