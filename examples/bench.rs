@@ -409,6 +409,25 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
     ]
 }
 
+/// Writes `dir/<name>.json` and, if the document has records, `dir/small/<name>/{train,test}/<i>.json`
+/// with the same split as `run_records`: even records for training, odd ones (at most 1000) for tests.
+fn dump_json(dir: &Path, name: &str, doc: &Json) {
+    let write = |path: std::path::PathBuf, v: &Json| {
+        fs::create_dir_all(path.parent().unwrap()).expect("create dump directory");
+        fs::write(path, serde_json::to_vec(v).unwrap()).expect("write dump");
+    };
+    write(dir.join(format!("{name}.json")), doc);
+    if let Some(recs) = records(doc) {
+        let small = dir.join("small").join(name);
+        for (i, r) in recs.iter().step_by(2).enumerate() {
+            write(small.join("train").join(format!("{i:05}.json")), r);
+        }
+        for (i, r) in recs.iter().skip(1).step_by(2).take(1000).enumerate() {
+            write(small.join("test").join(format!("{i:05}.json")), r);
+        }
+    }
+}
+
 /// Records of a document for the small-message benchmark: the top-level array, or the longest
 /// array among the values of the top-level object. None below 100 records or if not all objects.
 fn records(doc: &Json) -> Option<&Vec<Json>> {
@@ -492,6 +511,9 @@ fn main() {
     let (n, runs) = if quick { (500, 1) } else { (10_000, 5) };
 
     let corpus = env::args().skip_while(|a| a != "--corpus").nth(1);
+    // --dump-json DIR: write the compact JSON that the baselines compress, for external tools
+    // (scripts/bench_openzl.py), and measure nothing.
+    let dump = env::args().skip_while(|a| a != "--dump-json").nth(1).map(std::path::PathBuf::from);
     let mut rows = Vec::new();
     let (mut small, mut notes) = (Vec::new(), String::new());
     let mut each_record = |name: &'static str, doc: &Json| {
@@ -517,8 +539,15 @@ fn main() {
                 let roots = vec![to_dedup(&doc)];
                 (doc, roots)
             };
+            if let Some(dir) = &dump {
+                dump_json(dir, name, &doc);
+                continue;
+            }
             rows.extend(run_dataset(name, &doc, &roots, runs));
             each_record(name, &doc);
+        }
+        if dump.is_some() {
+            return;
         }
     } else {
         for (name, recs) in [("users", users(n)), ("orders", orders(n)), ("logs", logs(n))] {
