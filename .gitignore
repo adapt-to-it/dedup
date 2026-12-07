@@ -9,3 +9,6 @@ dist/
 bindings/*/LICENSE-APACHE
 bindings/*/LICENSE-MIT
 bindings/*/NOTICE
+
+# Drafts of launch posts, kept local
+/launch/
