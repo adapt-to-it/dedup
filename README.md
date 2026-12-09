@@ -168,7 +168,7 @@ dictionary is far ahead (29.3%). Encoding all the records takes 49 ms with deDUP
 300 ms with zstd-19; decoding takes 17 ms against 20 ms.
 
 **Large JSON Lines files.** Three files of 200–310 MB: one hour of
-[GH Archive](https://www.gharchive.org/) (`2024-01-14-03`) and the *All Beauty* reviews and
+[GH Archive](https://www.gharchive.org/) (`2024-01-14-3`) and the *All Beauty* reviews and
 product metadata of [Amazon Reviews 2023](https://amazon-reviews-2023.github.io/). Size as % of
 the compact text, encode time in seconds, single thread
 ([bench_jsonl.md](bench_jsonl.md), `scripts/bench_jsonl.py`):
@@ -178,6 +178,8 @@ the compact text, encode time in seconds, single thread
 | GH Archive (300 MB) | 5.83% (1.6) | **5.25%** (89) | 5.60% (79) | 5.92% (285) | 5.37% (112) | 6.56% (51) |
 | Amazon reviews (312 MB) | 20.49% (4.4) | 17.75% (133) | 20.24% (155) | 19.60% (515) | 18.62% (207) | **17.52%** (41) |
 | Amazon products (204 MB) | 13.16% (2.8) | 11.60% (75) | 12.15% (80) | 12.20% (295) | **11.14%** (103) | 11.56% (36) |
+
+![Size and encode time on three large JSON Lines files for deDUP L4, deDUP max, zstd-3, zstd-19 long, brotli-11, xz -9e and Aqueous -9](docs/charts/jsonl.svg)
 
 *deDUP max* is level 4 with optimal LZ parsing (`EncodeOptions::optimal`): same format and
 decoder, 0.4–0.7 s to decode each file, but it writes about as slowly as xz. Level 4 alone is
