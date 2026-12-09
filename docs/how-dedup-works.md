@@ -166,6 +166,30 @@ above is trained on each document itself, with the training time (seconds to min
 deDUP L4 is smaller on 11 of the 14 documents; OpenZL wins on `citm_catalog`, `github_events`
 and `instruments`. Details in [bench_openzl.md](../bench_openzl.md).
 
+### Large JSON Lines files
+
+The corpus documents are 0.1–6 MB. Logs and dataset dumps are larger and come as JSON Lines, one
+record per line. Three files of 200–310 MB: one hour of [GH Archive](https://www.gharchive.org/)
+and the *All Beauty* reviews and product metadata of
+[Amazon Reviews 2023](https://amazon-reviews-2023.github.io/). Size as % of the compact text,
+encode time in seconds, single thread:
+
+| dataset | deDUP L4 | deDUP max | zstd-19 long | brotli-11 | xz -9e | Aqueous -9 |
+|---|--:|--:|--:|--:|--:|--:|
+| GH Archive (300 MB) | 5.83% (1.6) | **5.25%** (89) | 5.60% (79) | 5.92% (285) | 5.37% (112) | 6.56% (51) |
+| Amazon reviews (312 MB) | 20.49% (4.4) | 17.75% (133) | 20.24% (155) | 19.60% (515) | 18.62% (207) | **17.52%** (41) |
+| Amazon products (204 MB) | 13.16% (2.8) | 11.60% (75) | 12.15% (80) | 12.20% (295) | **11.14%** (103) | 11.56% (36) |
+
+![Size and encode time on three large JSON Lines files](charts/jsonl.svg)
+
+*deDUP max* is level 4 with optimal LZ parsing: the encoder searches harder for the cheapest
+sequence of literals and matches, the format and the decoder stay the same (0.4–0.7 s per file).
+It is the smallest on GH Archive, where records share structure and identifiers. On the two Amazon
+files, where most of the bytes are free text, it is within half a point of the smallest
+([Aqueous](https://github.com/lifthrasiir/aqueous) `-9` on the reviews, xz on the products).
+Level 4 alone writes about 30 to 55 times faster and stays within 3 points. Full table, with zstd-3, zstd-19 and the Aqueous default, in
+[bench_jsonl.md](../bench_jsonl.md).
+
 ## 5. Where it does not win
 
 - **Small messages.** A message with one small record has nothing to deduplicate. Encoding each
