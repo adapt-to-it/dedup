@@ -280,7 +280,7 @@ pub extern "C" fn dd_writer_finish(
         if !wr.stack.is_empty() {
             return DD_ERR_STATE;
         }
-        let opts = EncodeOptions { entropy: level4 != 0, ..Default::default() };
+        let opts = EncodeOptions { entropy: level4 != 0, optimal: level4 >= 2, ..Default::default() };
         let buf = dedup::encode(&wr.roots, &opts).into_boxed_slice();
         let len = buf.len();
         let p = Box::into_raw(buf) as *mut u8;

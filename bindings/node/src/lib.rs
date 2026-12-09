@@ -11,20 +11,26 @@ fn bad(msg: &str) -> Error {
     Error::from_reason(msg.to_string())
 }
 
-/// Options `{ level4?: boolean }`; absent or `undefined` means level 4 (the default).
-fn entropy_opt(opts: JsUnknown) -> Result<bool> {
+/// Options `{ level4?: boolean, optimal?: boolean }`: level 4 unless `level4` is false; optimal
+/// LZ parsing (smaller, slower to write) only when `optimal` is true, and only with level 4.
+fn encode_opts(opts: JsUnknown) -> Result<EncodeOptions> {
     match opts.get_type()? {
-        ValueType::Undefined | ValueType::Null => return Ok(true),
+        ValueType::Undefined | ValueType::Null => return Ok(EncodeOptions { entropy: true, ..Default::default() }),
         ValueType::Object => {}
         _ => return Err(bad("opts must be an object")),
     }
     let obj = opts.coerce_to_object()?;
-    let v = obj.get_named_property::<JsUnknown>("level4")?;
-    match v.get_type()? {
-        ValueType::Undefined => Ok(true),
-        ValueType::Boolean => Ok(v.coerce_to_bool()?.get_value()?),
-        _ => Err(bad("level4 must be a boolean")),
-    }
+    let flag = |name: &str, absent: bool| -> Result<bool> {
+        let v = obj.get_named_property::<JsUnknown>(name)?;
+        match v.get_type()? {
+            ValueType::Undefined => Ok(absent),
+            ValueType::Boolean => Ok(v.coerce_to_bool()?.get_value()?),
+            _ => Err(bad(&format!("{name} must be a boolean"))),
+        }
+    };
+    let entropy = flag("level4", true)?;
+    let optimal = entropy && flag("optimal", false)?;
+    Ok(EncodeOptions { entropy, optimal, ..Default::default() })
 }
 
 fn is_map(env: &Env, obj: &JsObject) -> Result<bool> {
@@ -236,8 +242,7 @@ fn decode_roots(data: JsUnknown) -> Result<Vec<Value>> {
 }
 
 fn encode_roots(env: &Env, roots: &[Value], opts: JsUnknown) -> Result<JsBuffer> {
-    let entropy = entropy_opt(opts)?;
-    let bytes = dedup::encode(roots, &EncodeOptions { entropy, ..Default::default() });
+    let bytes = dedup::encode(roots, &encode_opts(opts)?);
     Ok(env.create_buffer_with_data(bytes)?.into_raw())
 }
 

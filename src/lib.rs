@@ -6,6 +6,7 @@ pub mod decode;
 pub mod encode;
 pub mod huffman;
 pub mod lz;
+pub mod lz_opt;
 pub mod entropy;
 
 pub use decode::{decode, decode_block, BlockReader};

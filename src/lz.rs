@@ -31,7 +31,7 @@ const MAX_CHAIN: usize = 8;
 /// Bytes used by the chain hash: longer = shorter, more relevant chains.
 const HASH_LEN: usize = 6;
 /// Maximum match distance, in bytes.
-const MAX_DIST: usize = 1 << 24;
+pub(crate) const MAX_DIST: usize = 1 << 24;
 /// Positions indexed inside a match, at most.
 const MAX_INSERT: usize = 64;
 
@@ -61,6 +61,8 @@ pub struct LzEncoder {
     row_bits: u32,
     /// Skip acceleration of this encoder (see `SKIP_SHIFT`).
     skip_shift: u32,
+    /// Optimal parser, when enabled: it replaces the greedy parse below.
+    opt: Option<crate::lz_opt::OptFinder>,
 }
 
 impl LzEncoder {
@@ -71,6 +73,22 @@ impl LzEncoder {
     /// Encoder for a block of about `total` bytes. Below `DENSE_BELOW`, one slot every 2 bytes;
     /// above, one every 8: smaller tables stay in cache, and on large blocks the loss is nil.
     pub fn with_size(total: usize) -> Self {
+        Self::with_size_opt(total, false)
+    }
+
+    /// As `with_size`, with the optimal parser when `optimal` (slower, same format).
+    pub fn with_size_opt(total: usize, optimal: bool) -> Self {
+        if optimal {
+            return LzEncoder {
+                buf: Vec::with_capacity(total),
+                rows: Vec::new(),
+                tags: Vec::new(),
+                next: Vec::new(),
+                row_bits: 0,
+                skip_shift: SKIP_SHIFT,
+                opt: Some(crate::lz_opt::OptFinder::new(total)),
+            };
+        }
         let per_slot = if total < DENSE_BELOW { 2 } else { 8 };
         let want = (total / (per_slot * ROW_LEN)).max(1).next_power_of_two().trailing_zeros();
         let row_bits = want.clamp(MIN_ROW_BITS, MAX_ROW_BITS);
@@ -81,6 +99,7 @@ impl LzEncoder {
             next: vec![0u8; 1 << row_bits],
             row_bits,
             skip_shift: if total < SLOW_SKIP_BELOW { SKIP_SHIFT_SMALL } else { SKIP_SHIFT },
+            opt: None,
         }
     }
 
@@ -125,6 +144,29 @@ impl LzEncoder {
         let start = self.buf.len();
         self.buf.extend_from_slice(raw);
         let end = self.buf.len();
+        if let Some(opt) = self.opt.as_mut() {
+            if raw.len() < 8 {
+                opt.index(&self.buf, start, end);
+                return None;
+            }
+            let seqs = opt.parse(&self.buf, start, end);
+            if seqs.is_empty() {
+                return None;
+            }
+            let (mut lits, mut lit_lens, mut match_lens, mut codes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let mut extra = BitWriter::default();
+            let mut pos = start;
+            for s in &seqs {
+                lits.extend_from_slice(&self.buf[pos..pos + s.lit_len]);
+                put_code(&mut lit_lens, &mut extra, s.lit_len as u64);
+                put_code(&mut match_lens, &mut extra, (s.match_len - MIN_MATCH) as u64);
+                put_code(&mut codes, &mut extra, s.code);
+                pos += s.lit_len + s.match_len;
+            }
+            assert!(pos <= end, "lz_opt: sequences past the end of the stream");
+            lits.extend_from_slice(&self.buf[pos..end]);
+            return Some((seqs.len() as u64, [lits, lit_lens, match_lens, codes], extra.finish()));
+        }
         if raw.len() < 8 {
             for p in start..end {
                 self.index(p);
@@ -356,7 +398,7 @@ fn read_seqs(r: &mut Reader, len: usize, hist: &mut Vec<u8>) -> Result<(), Error
 
 /// Value → (code, number of extra bits, extra bits), §7.1 *Codes with extra bits*.
 #[inline(always)]
-fn code_of(v: u64) -> (u8, u32, u64) {
+pub(crate) fn code_of(v: u64) -> (u8, u32, u64) {
     if v < 16 {
         return (v as u8, 0, 0);
     }
@@ -476,7 +518,7 @@ impl BitReader<'_> {
 
 
 /// Updates the repeated distances with code `code` (SPEC §7.1) and returns the distance used.
-fn rep_update(rep: &mut [usize; 3], code: u64) -> usize {
+pub(crate) fn rep_update(rep: &mut [usize; 3], code: u64) -> usize {
     let d = if code < 3 {
         let k = code as usize;
         let d = rep[k];

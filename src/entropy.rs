@@ -806,7 +806,7 @@ fn route(data: &[u8], roots: u64, shape_lens: &[usize]) -> (Vec<Vec<u8>>, usize,
 
 /// Packs the data of a block (§6) containing `roots` root values.
 /// `shape_lens[s]` = number of fields of shape `s` in the combined index space (global + Δ).
-pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
+pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize], optimal: bool) -> Vec<u8> {
     let (mut logical, count, log) = route(data, roots, shape_lens);
     logical.resize(count, Vec::new());
     let merged: Vec<bool> = logical.iter().map(|s| s.len() < MERGE_BELOW).collect();
@@ -840,7 +840,7 @@ pub fn pack(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
         put_varint(&mut out, (count as u64) << 1);
         logical
     };
-    let mut lz = crate::lz::LzEncoder::with_size(streams.iter().map(Vec::len).sum());
+    let mut lz = crate::lz::LzEncoder::with_size_opt(streams.iter().map(Vec::len).sum(), optimal);
     for s in &streams {
         put_stream(&mut out, s, &mut lz);
     }
@@ -929,7 +929,7 @@ mod tests {
     }
 
     fn roundtrip(data: &[u8], roots: u64, shape_lens: &[usize]) -> Vec<u8> {
-        let packed = pack(data, roots, shape_lens);
+        let packed = pack(data, roots, shape_lens, false);
         assert_eq!(unpack(&packed, roots, shape_lens).unwrap(), data);
         packed
     }
@@ -1342,7 +1342,7 @@ mod tests {
 
     #[test]
     fn trailing_bytes_are_rejected() {
-        let mut packed = pack(&[0x01], 1, &[]);
+        let mut packed = pack(&[0x01], 1, &[], false);
         packed.push(0);
         assert!(matches!(unpack(&packed, 1, &[]), Err(Error::BadBlock)));
     }
@@ -1350,7 +1350,7 @@ mod tests {
     #[test]
     fn truncations_and_flips_never_panic() {
         let d = shapes_sample();
-        let packed = pack(&d, 1, SHAPES);
+        let packed = pack(&d, 1, SHAPES, false);
         for n in 0..packed.len() {
             let _ = unpack(&packed[..n], 1, SHAPES);
         }
@@ -1391,7 +1391,7 @@ mod tests {
             crate::wire::put_tag(&mut d, 0x9, s);
             crate::wire::put_tag(&mut d, 0x1, s * 3);
         }
-        let packed = pack(&d, 1, &shapes);
+        let packed = pack(&d, 1, &shapes, false);
         assert_eq!(Reader::new(&packed).varint().unwrap() & 1, 1, "merge expected");
         assert_eq!(unpack(&packed, 1, &shapes).unwrap(), d);
         // map with no bits set, or with padding bits set: rejected

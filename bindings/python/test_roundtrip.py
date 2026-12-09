@@ -74,4 +74,10 @@ for i in range(len(ok)):
 # Level 4 is the default.
 big = [{"id": i, "s": "abc" * (i % 7)} for i in range(200)]
 assert dedup.encode(big) == dedup.encode(big, level4=True) != dedup.encode(big, level4=False)
+
+# Optimal parsing: same format, never larger here; ignored without level 4.
+texts = [{"id": i, "t": "lorem ipsum dolor " * (i % 13) + str(i)} for i in range(3000)]
+opt = dedup.encode_many(texts, optimal=True)
+assert dedup.decode_many(opt) == texts and len(opt) <= len(dedup.encode_many(texts))
+assert dedup.encode_many(texts, level4=False, optimal=True) == dedup.encode_many(texts, level4=False)
 print("python: ok")

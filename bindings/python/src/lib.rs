@@ -40,9 +40,11 @@ impl<'py> Ctx<'py> {
     }
 }
 
-fn opts(level4: bool) -> EncodeOptions {
+/// `optimal` (smaller, slower to write) applies only with level 4.
+fn opts(level4: bool, optimal: bool) -> EncodeOptions {
     EncodeOptions {
         entropy: level4,
+        optimal: level4 && optimal,
         ..Default::default()
     }
 }
@@ -251,30 +253,32 @@ fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
 }
 
 #[pyfunction]
-#[pyo3(signature = (obj, level4=true))]
+#[pyo3(signature = (obj, level4=true, optimal=false))]
 fn encode<'py>(
     py: Python<'py>,
     obj: &Bound<'py, PyAny>,
     level4: bool,
+    optimal: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let cx = Ctx::new(py)?;
     let roots = vec![to_value(obj, &cx)?];
-    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4))))
+    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4, optimal))))
 }
 
 #[pyfunction]
-#[pyo3(signature = (objs, level4=true))]
+#[pyo3(signature = (objs, level4=true, optimal=false))]
 fn encode_many<'py>(
     py: Python<'py>,
     objs: &Bound<'py, PyAny>,
     level4: bool,
+    optimal: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let cx = Ctx::new(py)?;
     let roots = objs
         .try_iter()?
         .map(|x| to_value(&x?, &cx))
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4))))
+    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4, optimal))))
 }
 
 #[pyfunction]

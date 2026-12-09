@@ -20,10 +20,12 @@ Value = Union[
 ]
 Buffer = Union[bytes, bytearray, memoryview]
 
-def encode(obj: Value, level4: bool = True) -> bytes:
-    """Encode a value as a deDUP message with a single root."""
+def encode(obj: Value, level4: bool = True, optimal: bool = False) -> bytes:
+    """Encode a value as a deDUP message with a single root.
 
-def encode_many(objs: Sequence[Value], level4: bool = True) -> bytes:
+    optimal: optimal LZ parsing with level 4, smaller output, much slower to write."""
+
+def encode_many(objs: Sequence[Value], level4: bool = True, optimal: bool = False) -> bytes:
     """Encode several roots in one message (the legend is shared)."""
 
 def decode(data: Buffer) -> Value:

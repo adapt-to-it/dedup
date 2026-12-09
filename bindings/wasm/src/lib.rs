@@ -11,19 +11,25 @@ fn err(msg: &str) -> JsValue {
     js_sys::Error::new(msg).into()
 }
 
-/// Options `{ level4?: boolean }`; absent or `undefined` means level 4 (the default).
-fn entropy_opt(opts: &JsValue) -> Result<bool, JsValue> {
+/// Options `{ level4?: boolean, optimal?: boolean }`: level 4 unless `level4` is false; optimal
+/// LZ parsing (smaller, slower to write) only when `optimal` is true, and only with level 4.
+fn encode_opts(opts: &JsValue) -> Result<EncodeOptions, JsValue> {
     if opts.is_undefined() || opts.is_null() {
-        return Ok(true);
+        return Ok(EncodeOptions { entropy: true, ..Default::default() });
     }
     if !opts.is_object() {
         return Err(err("opts must be an object"));
     }
-    let v = Reflect::get(opts, &JsValue::from_str("level4"))?;
-    if v.is_undefined() {
-        return Ok(true);
-    }
-    v.as_bool().ok_or_else(|| err("level4 must be a boolean"))
+    let flag = |name: &str, absent: bool| -> Result<bool, JsValue> {
+        let v = Reflect::get(opts, &JsValue::from_str(name))?;
+        if v.is_undefined() {
+            return Ok(absent);
+        }
+        v.as_bool().ok_or_else(|| err(&format!("{name} must be a boolean")))
+    };
+    let entropy = flag("level4", true)?;
+    let optimal = entropy && flag("optimal", false)?;
+    Ok(EncodeOptions { entropy, optimal, ..Default::default() })
 }
 
 /// Decimal text of a JavaScript BigInt.
@@ -199,8 +205,7 @@ fn decode_roots(bytes: &JsValue) -> Result<Vec<Value>, JsValue> {
 }
 
 fn encode_roots(roots: &[Value], opts: &JsValue) -> Result<Uint8Array, JsValue> {
-    let entropy = entropy_opt(opts)?;
-    let bytes = dedup::encode(roots, &EncodeOptions { entropy, ..Default::default() });
+    let bytes = dedup::encode(roots, &encode_opts(opts)?);
     Ok(Uint8Array::from(bytes.as_slice()))
 }
 

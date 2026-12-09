@@ -353,7 +353,7 @@ Body of mode `3`: number of sequences (varint) · sub-streams *literals*, *L cod
 
 *Repeated distances.* Every stream in LZ mode starts with `rep = [1, 4, 8]`. The code `C` is: `0`, `1`, `2` → `D = rep[C]`, and that value moves to the front of `rep`; `C ≥ 3` → `D = C − 2`, inserted at the front of `rep` (the last one drops out).
 
-The decoder rejects a distance beyond the history bytes already produced, sub-streams not fully consumed and a total different from the original length. How to find matches is a choice of the encoder.
+The decoder rejects a distance beyond the history bytes already produced, sub-streams not fully consumed and a total different from the original length. How to find matches is a choice of the encoder (not normative): the reference encoder parses greedily by default and, with the *optimal* option, chooses the sequences by their estimated cost in bits, a slower search that the decoder does not see.
 
 **Huffman table.** It starts with a varint `n`:
 
