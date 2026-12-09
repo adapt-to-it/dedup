@@ -16,7 +16,8 @@ const SKIP_SHIFT: u32 = 5;
 pub const REP_INIT: [usize; 3] = [1, 4, 8];
 
 /// Row index bits, minimum and maximum: chosen according to the block's byte count.
-const MIN_ROW_BITS: u32 = 10;
+/// A small minimum keeps tiny blocks (single messages, legends) from clearing a large table.
+const MIN_ROW_BITS: u32 = 6;
 const MAX_ROW_BITS: u32 = 18;
 /// Block bytes below which the table is dense (see `LzEncoder::with_size`).
 const DENSE_BELOW: usize = 4 << 20;

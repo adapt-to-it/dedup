@@ -83,21 +83,9 @@ pub fn build_vocab(strings: &[(&str, u32)]) -> Vocab {
     sort_tokens(&mut kept);
     kept.truncate(MAX_TOKENS);
 
-    // Pruning by real use, at most 2 rounds; then a recomputation on the final vocabulary.
-    // A round that removes nothing leaves the vocabulary stable: the final recomputation would be identical.
-    let mut stabile = false;
-    for _ in 0..2 {
-        let before = kept.len();
-        kept = prune(kept, &names, &sorted);
-        if kept.len() == before {
-            stabile = true;
-            break;
-        }
-    }
-    if !stabile {
-        kept = prune(kept, &names, &sorted);
-    }
-    vocab_from(&kept)
+    // One round of pruning by real use. Further rounds rebuild the automaton and retokenize
+    // the sample each time, for no measurable gain in size.
+    vocab_from(&prune(kept, &names, &sorted))
 }
 
 /// One round of pruning by real use: tokenize with the vocabulary `kept`
@@ -109,10 +97,12 @@ fn prune<'a>(
 ) -> Vec<(&'a str, u64)> {
     let vocab = vocab_from(&kept);
     let mut real = vec![0u64; kept.len()];
+    let mut parts = Vec::new();
     for (k, &s) in names.iter().enumerate() {
         let w = sorted[k].1;
-        for part in vocab.tokenize(s) {
-            if let Part::Token(id) = part {
+        vocab.tokenize_into(s, &mut parts);
+        for part in &parts {
+            if let Part::Token(id) = *part {
                 real[id as usize] += w;
             }
         }
@@ -203,6 +193,13 @@ impl Vocab {
     /// Parts that, concatenated, rebuild `s`.
     pub fn tokenize(&self, s: &str) -> Vec<Part> {
         let mut parts = Vec::new();
+        self.tokenize_into(s, &mut parts);
+        parts
+    }
+
+    /// Like `tokenize`, into `parts` (cleared first): reusing the buffer avoids one allocation per string.
+    pub fn tokenize_into(&self, s: &str, parts: &mut Vec<Part>) {
+        parts.clear();
         let mut pos = 0;
         if let Some(ac) = &self.ac {
             // Leftmost-longest matching: non-overlapping, left to right.
@@ -217,7 +214,6 @@ impl Vocab {
         if pos < s.len() {
             parts.push(Part::Lit(pos..s.len()));
         }
-        parts
     }
 }
 
