@@ -39,11 +39,13 @@ pub struct EncodeOptions {
     /// With level 4 and a single block without index or CRC, a small message with little
     /// repetition is written without legend, keys in full (SPEC §4.2, rule of §10).
     pub plain: bool,
+    /// Level 4: optimal LZ parsing of the columns, smaller output, slower writing; same format.
+    pub optimal: bool,
 }
 
 impl Default for EncodeOptions {
     fn default() -> Self {
-        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0, entropy: false, plain: true }
+        EncodeOptions { shapes: true, value_refs: true, tokens: true, block_roots: 0, index: false, crc: false, legend_copy_every: 0, entropy: false, plain: true, optimal: false }
     }
 }
 
@@ -538,7 +540,7 @@ fn put_block(
     }
     let packed;
     let data = if opts.entropy {
-        packed = crate::entropy::pack(data, nroots as u64, shape_lens);
+        packed = crate::entropy::pack(data, nroots as u64, shape_lens, opts.optimal);
         &packed[..]
     } else {
         data

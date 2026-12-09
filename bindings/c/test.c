@@ -186,6 +186,7 @@ static void corrupted(void) {
 }
 
 int main(void) {
+    roundtrip(2);   /* level 4 with optimal parsing */
     roundtrip(1);
     roundtrip(0);
     float_specials();

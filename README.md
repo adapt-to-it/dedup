@@ -167,13 +167,30 @@ larger than JSON+zstd-19 (58.7% against 51.6%) and than JSON+Brotli-11 (43.1%), 
 dictionary is far ahead (29.3%). Encoding all the records takes 49 ms with deDUP L4 against
 300 ms with zstd-19; decoding takes 17 ms against 20 ms.
 
+**Large JSON Lines files.** Three files of 200–310 MB: one hour of
+[GH Archive](https://www.gharchive.org/) (`2024-01-14-03`) and the *All Beauty* reviews and
+product metadata of [Amazon Reviews 2023](https://amazon-reviews-2023.github.io/). Size as % of
+the compact text, encode time in seconds, single thread
+([bench_jsonl.md](bench_jsonl.md), `scripts/bench_jsonl.py`):
+
+| dataset | deDUP L4 | deDUP max | zstd-19 long | brotli-11 | xz -9e | Aqueous -9 |
+|---|--:|--:|--:|--:|--:|--:|
+| GH Archive (300 MB) | 5.83% (1.6) | **5.25%** (89) | 5.60% (79) | 5.92% (285) | 5.37% (112) | 6.56% (51) |
+| Amazon reviews (312 MB) | 20.49% (4.4) | 17.75% (133) | 20.24% (155) | 19.60% (515) | 18.62% (207) | **17.52%** (41) |
+| Amazon products (204 MB) | 13.16% (2.8) | 11.60% (75) | 12.15% (80) | 12.20% (295) | **11.14%** (103) | 11.56% (36) |
+
+*deDUP max* is level 4 with optimal LZ parsing (`EncodeOptions::optimal`): same format and
+decoder, 0.4–0.7 s to decode each file, but it writes about as slowly as xz. Level 4 alone is
+the fast choice; on free text (reviews, descriptions) the gap to xz comes from its Huffman
+coding, where context-modelling coders do better.
+
 ## 4. Limitations
 
 - **Small messages.** A message of a single small record gains little: there is nothing to
   deduplicate, and byte compressors with a shared dictionary are much smaller (§3). Sending
   several records per message is where the format pays off.
 - **Encoding speed.** zstd at level 3 encodes faster; deDUP spends the difference on finding
-  repetitions.
+  repetitions. The optimal parsing option writes about as slowly as xz -9e (§3).
 - **No random update in place.** Changing a value requires re-encoding the message; the
   format is designed for transfer, not as a mutable store.
 - **JavaScript type mapping.** Dates map to `Date` (millisecond precision, offset not kept)
@@ -205,7 +222,8 @@ dictionary is far ahead (29.3%). Encoding all the records takes 49 ms with deDUP
 Wheels and npm tarballs for each version are also attached to the
 [Releases](https://github.com/adapt-to-it/dedup/releases).
 
-All implementations share one API (`encode`, `decode`, `encode_many`, `decode_many`) and pass
+All implementations share one API (`encode`, `decode`, `encode_many`, `decode_many`), with an
+`optimal` option for smaller output at a much slower encoding (`level4 = 2` in C), and pass
 the same [conformance suite](conformance/README.md): 27 cases, 63 encodings and 38 invalid
 messages that must be rejected.
 
@@ -236,6 +254,15 @@ python3 scripts/charts.py   # redraw docs/charts/*.svg from bench_corpus.md and 
 cargo run --release --example ablation -- corpus   # contribution of each level: bench_ablation.md
 cargo run --release --example bench -- --corpus corpus --dump-json dump   # the JSON measured above
 python3 scripts/bench_openzl.py path/to/zli dump   # OpenZL (CLI built from source): bench_openzl.md
+```
+
+Large JSON Lines files (§3): GH Archive hour `2024-01-14-3`
+(`https://data.gharchive.org/2024-01-14-3.json.gz`), and the All_Beauty reviews and product
+metadata of [Amazon Reviews 2023](https://amazon-reviews-2023.github.io/), saved as
+`gharchive.jsonl`, `amazon_reviews.jsonl` and `amazon_meta.jsonl` in one folder:
+
+```sh
+python3 scripts/bench_jsonl.py path/to/folder [--aqr path/to/aqr]   # bench_jsonl.md
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),

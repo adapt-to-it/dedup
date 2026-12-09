@@ -21,6 +21,8 @@ export interface Decimal {
 export interface EncodeOptions {
   /** Typed columns and entropy coding. Default: true. */
   level4?: boolean;
+  /** Optimal LZ parsing with level 4: smaller output, much slower to write. Default: false. */
+  optimal?: boolean;
 }
 
 /** Browser only: loads the WebAssembly module. Must be awaited once before use. */

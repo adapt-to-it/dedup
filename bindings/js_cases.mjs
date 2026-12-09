@@ -60,5 +60,15 @@ export function run(m, name) {
   const big = Array.from({ length: 200 }, (_, i) => ({ id: i, s: "abc".repeat(i % 7) }));
   assert.deepStrictEqual(Array.from(m.encode(big)), Array.from(m.encode(big, { level4: true })));
   assert.notDeepStrictEqual(Array.from(m.encode(big)), Array.from(m.encode(big, { level4: false })));
+  // Optimal parsing: same format, never larger here; ignored without level 4.
+  const texts = Array.from({ length: 3000 }, (_, i) => ({ id: i, t: "lorem ipsum dolor ".repeat(i % 13) + i }));
+  const opt = m.encodeMany(texts, { optimal: true });
+  assert.deepStrictEqual(m.decodeMany(opt), texts);
+  assert.ok(opt.length <= m.encodeMany(texts).length);
+  assert.deepStrictEqual(
+    Array.from(m.encodeMany(texts, { level4: false, optimal: true })),
+    Array.from(m.encodeMany(texts, { level4: false })),
+  );
+  assert.throws(() => m.encode(1, { optimal: 1 }));
   console.log(`${name}: ok`);
 }

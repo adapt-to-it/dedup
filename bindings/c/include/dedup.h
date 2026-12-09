@@ -61,7 +61,8 @@ int dd_key(dd_writer *w, const char *k, size_t len);  /* required before every v
 int dd_map_end(dd_writer *w);
 
 /*
- * Encode the roots emitted so far. level4 != 0 enables level 4.
+ * Encode the roots emitted so far. level4 != 0 enables level 4; level4 >= 2 adds optimal
+ * LZ parsing (smaller output, much slower to write).
  * On success *out and *out_len describe a buffer to free with dd_buf_free,
  * and the writer is left empty, ready for reuse. With open containers or a pending key:
  * DD_ERR_STATE and no buffer.

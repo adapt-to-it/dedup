@@ -1,5 +1,10 @@
-//! Profiling helper: repeated encoding of one corpus file (L4). Usage: `cargo run --release --example prof -- corpus/semanticscholar-corpus.json [repetitions]`
-use dedup::{encode, EncodeOptions, Value};
+//! Profiling helper: repeated encoding and decoding of one file (L4), with a round-trip check.
+//! Usage: `cargo run --release --example prof -- FILE [repetitions] [--dump OUT] [--opt]`
+//! A `.ndjson` or `.jsonl` FILE is read as JSON Lines, one root value per line. `--dump OUT`
+//! writes the input as compact JSON (one line per root for JSON Lines), the text that external
+//! compressors are given in `scripts/bench_jsonl.py`. The last line on stdout is
+//! `json_bytes dedup_bytes encode_ms decode_ms` (medians).
+use dedup::{decode, encode, EncodeOptions, Value};
 use serde_json::Value as Json;
 use std::time::Instant;
 
@@ -45,20 +50,49 @@ fn iso_utc_micros(s: &str) -> Option<i64> {
 }
 
 
-/// Profile: repeatedly encode a file with the level-4 options.
+fn median(mut xs: Vec<f64>) -> f64 {
+    xs.sort_by(f64::total_cmp);
+    xs[xs.len() / 2]
+}
+
+/// Profile: repeatedly encode and decode a file with the level-4 options.
 fn main() {
-    let p = std::path::PathBuf::from(std::env::args().nth(1).expect("file"));
-    let reps: usize = std::env::args().nth(2).and_then(|s| s.parse().ok()).unwrap_or(5);
+    let args: Vec<String> = std::env::args().collect();
+    let p = std::path::PathBuf::from(args.get(1).expect("file"));
+    let reps: usize = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(5);
+    let dump = args.iter().position(|a| a == "--dump").map(|i| args.get(i + 1).expect("--dump OUT"));
     let text = std::fs::read_to_string(&p).unwrap();
-    let roots: Vec<Value> = if p.extension().map_or(false, |e| e == "ndjson") {
-        text.lines().filter(|l| !l.trim().is_empty()).map(|l| to_dedup(&serde_json::from_str::<Json>(l).unwrap())).collect()
+    let lines = p.extension().map_or(false, |e| e == "ndjson" || e == "jsonl");
+    let docs: Vec<Json> = if lines {
+        text.lines().filter(|l| !l.trim().is_empty()).map(|l| serde_json::from_str(l).unwrap()).collect()
     } else {
-        vec![to_dedup(&serde_json::from_str::<Json>(&text).unwrap())]
+        vec![serde_json::from_str(&text).unwrap()]
     };
-    let o = EncodeOptions { entropy: true, ..EncodeOptions::default() };
+    drop(text);
+    // Compact JSON: one line per root for JSON Lines (newlines counted), the document as is otherwise.
+    let mut json = Vec::new();
+    for d in &docs {
+        serde_json::to_writer(&mut json, d).unwrap();
+        if lines {
+            json.push(b'\n');
+        }
+    }
+    if let Some(out) = dump {
+        std::fs::write(out, &json).unwrap();
+    }
+    let roots: Vec<Value> = docs.iter().map(to_dedup).collect();
+    drop(docs);
+    let o = EncodeOptions { entropy: true, optimal: args.iter().any(|a| a == "--opt"), ..EncodeOptions::default() };
+    let (mut enc, mut dec, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..reps {
         let t = Instant::now();
-        let b = encode(&roots, &o);
-        eprintln!("{} bytes in {:.0} ms", b.len(), t.elapsed().as_secs_f64() * 1e3);
+        bytes = encode(&roots, &o);
+        enc.push(t.elapsed().as_secs_f64() * 1e3);
+        let t = Instant::now();
+        let back = decode(&bytes).expect("decode");
+        dec.push(t.elapsed().as_secs_f64() * 1e3);
+        assert!(back == roots, "round trip differs");
+        eprintln!("{} bytes, encode {:.0} ms, decode {:.0} ms", bytes.len(), enc.last().unwrap(), dec.last().unwrap());
     }
+    println!("{} {} {:.1} {:.1}", json.len(), bytes.len(), median(enc), median(dec));
 }

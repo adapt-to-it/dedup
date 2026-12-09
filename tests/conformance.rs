@@ -75,6 +75,7 @@ fn options(o: &Json) -> EncodeOptions {
         crc: flag("crc"),
         legend_copy_every: num("legend_copy_every"),
         plain: flag("plain"),
+        optimal: false,
     }
 }
 
