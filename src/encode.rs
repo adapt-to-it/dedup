@@ -401,6 +401,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
 
     // Bytes to emit, built once per distinct scalar.
     let mut forms: Vec<Vec<u8>> = Vec::with_capacity(n);
+    let mut parts = Vec::new();
     for id in 0..n {
         if ref_slot[id] != NONE {
             forms.push(Vec::new());
@@ -410,7 +411,7 @@ fn encode_once(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
         forms.push(match v {
             Value::Str(s) if opts.tokens => {
                 let mut o = Vec::new();
-                put_str(&mut o, s, &vocab);
+                put_str(&mut o, s, &vocab, &mut parts);
                 o
             }
             _ if opts.value_refs => std::mem::take(&mut plain[id]),
@@ -671,9 +672,9 @@ fn legend_body(keys: &[&str], shapes: &[Vec<u32>], values: &[Vec<u8>], tokens: &
     out
 }
 
-/// String as TSTR if the tokenized form is shorter, otherwise STR.
-fn put_str(out: &mut Vec<u8>, s: &str, vocab: &Vocab) {
-    let parts = vocab.tokenize(s);
+/// String as TSTR if the tokenized form is shorter, otherwise STR. `parts` is a scratch buffer.
+fn put_str(out: &mut Vec<u8>, s: &str, vocab: &Vocab, parts: &mut Vec<Part>) {
+    vocab.tokenize_into(s, parts);
     let tstr_len = tag_len(parts.len() as u64)
         + parts
             .iter()
@@ -685,7 +686,7 @@ fn put_str(out: &mut Vec<u8>, s: &str, vocab: &Vocab) {
     let str_len = tag_len(s.len() as u64) + s.len();
     if tstr_len < str_len {
         put_tag(out, T_TSTR, parts.len() as u64);
-        for p in &parts {
+        for p in parts.iter() {
             match p {
                 Part::Token(id) => put_varint(out, 2 * u64::from(*id)),
                 Part::Lit(r) => {

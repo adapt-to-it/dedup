@@ -10,13 +10,17 @@ pub const MIN_MATCH: usize = 4;
 /// Repeated distances at the start of each stream in LZ mode.
 /// Length beyond which a match is good enough: the search stops.
 const NICE: usize = 64;
-/// Positions without a match before the step starts to accelerate (as in LZ4).
+/// Positions without a match before the step starts to accelerate (as in LZ4): 2^SKIP_SHIFT.
 const SKIP_SHIFT: u32 = 5;
+/// The same on blocks below `SLOW_SKIP_BELOW` bytes, where a full search costs little.
+const SKIP_SHIFT_SMALL: u32 = 8;
+const SLOW_SKIP_BELOW: usize = 16 << 10;
 
 pub const REP_INIT: [usize; 3] = [1, 4, 8];
 
 /// Row index bits, minimum and maximum: chosen according to the block's byte count.
-const MIN_ROW_BITS: u32 = 10;
+/// A small minimum keeps tiny blocks (single messages, legends) from clearing a large table.
+const MIN_ROW_BITS: u32 = 6;
 const MAX_ROW_BITS: u32 = 18;
 /// Block bytes below which the table is dense (see `LzEncoder::with_size`).
 const DENSE_BELOW: usize = 4 << 20;
@@ -55,6 +59,8 @@ pub struct LzEncoder {
     next: Vec<u8>,
     /// Row index bits of this encoder.
     row_bits: u32,
+    /// Skip acceleration of this encoder (see `SKIP_SHIFT`).
+    skip_shift: u32,
 }
 
 impl LzEncoder {
@@ -74,6 +80,7 @@ impl LzEncoder {
             tags: vec![[0u8; ROW_LEN]; 1 << row_bits],
             next: vec![0u8; 1 << row_bits],
             row_bits,
+            skip_shift: if total < SLOW_SKIP_BELOW { SKIP_SHIFT_SMALL } else { SKIP_SHIFT },
         }
     }
 
@@ -150,7 +157,7 @@ impl LzEncoder {
             let Some(cur) = cur else {
                 // data without repetitions: the step grows, as in LZ4
                 misses += 1;
-                pos = (pos + 1 + (misses >> SKIP_SHIFT)).min(end);
+                pos = (pos + 1 + (misses >> self.skip_shift)).min(end);
                 continue;
             };
             misses = 0;
