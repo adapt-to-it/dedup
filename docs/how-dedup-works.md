@@ -114,10 +114,10 @@ times include the deDUP encoding; per document in [bench_ablation.md](../bench_a
 
 | pipeline | size | encode |
 |---|--:|--:|
-| keys and shapes + zstd-3 | 28.2% | 59.5 ms |
-| keys and shapes + zstd-19 | 23.9% | 3696 ms |
-| level 3 + zstd-19 | 26.3% | 2548 ms |
-| **level 4** | **22.1%** | **158.2 ms** |
+| keys and shapes + zstd-3 | 28.2% | 60.9 ms |
+| keys and shapes + zstd-19 | 23.9% | 3601 ms |
+| level 3 + zstd-19 | 26.3% | 3073 ms |
+| **level 4** | **22.1%** | **170.3 ms** |
 
 Level 4 is smaller than the same legend followed by zstd at level 19, in about a twentieth of the
 time. zstd at level 3 is faster, but 6 points larger. Value references and tokens even hurt a byte
@@ -134,13 +134,13 @@ runs, decode time includes building the in-memory tree):
 
 | format | size | encode | decode |
 |---|--:|--:|--:|
-| JSON | 100.0% | 20.9 ms | 64.2 ms |
-| MessagePack | 85.9% | 10.1 ms | 52.2 ms |
-| JSON+gzip-6 | 32.2% | 434.9 ms | 121.5 ms |
-| JSON+zstd-3 | 28.7% | 80.1 ms | 87.3 ms |
-| JSON+zstd-19 | 23.4% | 5604 ms | 88.9 ms |
-| JSON+Brotli-11 | 21.8% | 19862 ms | 135.0 ms |
-| **deDUP L4** | **22.1%** | **157.7 ms** | **45.4 ms** |
+| JSON | 100.0% | 22.5 ms | 70.5 ms |
+| MessagePack | 85.9% | 10.0 ms | 55.7 ms |
+| JSON+gzip-6 | 32.2% | 455.4 ms | 139.1 ms |
+| JSON+zstd-3 | 28.7% | 89.7 ms | 91.1 ms |
+| JSON+zstd-19 | 23.4% | 6456 ms | 94.6 ms |
+| JSON+Brotli-11 | 21.8% | 21298 ms | 133.2 ms |
+| **deDUP L4** | **22.1%** | **170.6 ms** | **51.2 ms** |
 | OpenZL 0.3.0, trained per document | 25.8% | 232.2 ms | 78.5 ms |
 
 ![Encode and decode time per document](charts/time.svg)
@@ -151,8 +151,8 @@ In short:
   both pipelines on all 14.
 - Against the strongest settings it is about even in size: smaller than JSON+zstd-19 on 7 of the
   14 documents and in aggregate, smaller than JSON+Brotli-11 on 4 of 14 and 0.3 points larger in
-  aggregate. It encodes 35 to 125 times faster than those two.
-- It decodes about 1.4 times faster than parsing the uncompressed JSON, and about 3 times faster
+  aggregate. It encodes 38 to 125 times faster than those two.
+- It decodes about 1.4 times faster than parsing the uncompressed JSON, and about 2.6 times faster
   than JSON+Brotli-11.
 
 It wins clearly on documents with structure and numbers: `canada` and `mesh` (lists of
@@ -169,7 +169,7 @@ and `instruments`. Details in [bench_openzl.md](../bench_openzl.md).
 ## 5. Where it does not win
 
 - **Small messages.** A message with one small record has nothing to deduplicate. Encoding each
-  record of the corpus as its own message, deDUP L4 averages 60.0% of the JSON, against 43.1% for
+  record of the corpus as its own message, deDUP L4 averages 58.7% of the JSON, against 43.1% for
   Brotli-11 and 29.3% for zstd-19 with a dictionary trained in advance on similar records. Under
   about 500 bytes per record it is not even smaller than MessagePack. deDUP pays off when a message
   carries many records; for single tiny messages, a shared dictionary is the better tool.

@@ -112,7 +112,7 @@ Details: [bench_openzl.md](bench_openzl.md).
 | amazon_cellphones | 278 KB | 15.4% | 97.1% | 17.3% | 18.2% | 15.2% | **14.4%** | 16.3% |
 | canada | 2.1 MB | **15.9%** | 51.2% | 26.5% | 27.3% | 20.7% | 20.9% | 19.7% |
 | marine_ik | 1.8 MB | 16.6% | 83.9% | 22.4% | 23.7% | 17.1% | **16.4%** | 23.1% |
-| github_events | 53 KB | 16.9% | 91.8% | 17.8% | 17.3% | 15.7% | **14.1%** | 16.9% |
+| github_events | 53 KB | 16.8% | 91.8% | 17.8% | 17.3% | 15.7% | **14.1%** | 16.9% |
 | update-center | 533 KB | 18.8% | 89.3% | 22.2% | 21.9% | 18.3% | **17.2%** | 19.5% |
 | mesh | 651 KB | **19.2%** | 63.6% | 28.5% | 28.3% | 22.4% | 21.7% | 23.3% |
 | semanticscholar-corpus | 8.6 MB | 31.5% | 93.4% | 40.9% | 39.6% | 33.4% | **30.1%** | 33.7% |
@@ -125,18 +125,18 @@ Details: [bench_openzl.md](bench_openzl.md).
 
 | format | size | encode ms | decode ms |
 |---|--:|--:|--:|
-| JSON | 100.0% | 20.9 | 64.2 |
-| deDUP L4 | 22.1% | 157.7 | 45.4 |
-| MessagePack | 85.9% | 10.1 | 52.2 |
-| JSON+gzip | 32.2% | 434.9 | 121.5 |
-| JSON+zstd | 28.7% | 80.1 | 87.3 |
-| JSON+zstd-19 | 23.4% | 5604 | 88.9 |
-| JSON+brotli-11 | 21.8% | 19862 | 135.0 |
-| MessagePack+zstd-19 | 24.3% | 4277 | 78.3 |
+| JSON | 100.0% | 22.5 | 70.5 |
+| deDUP L4 | 22.1% | 170.6 | 51.2 |
+| MessagePack | 85.9% | 10.0 | 55.7 |
+| JSON+gzip | 32.2% | 455.4 | 139.1 |
+| JSON+zstd | 28.7% | 89.7 | 91.1 |
+| JSON+zstd-19 | 23.4% | 6456 | 94.6 |
+| JSON+brotli-11 | 21.8% | 21298 | 133.2 |
+| MessagePack+zstd-19 | 24.3% | 4331 | 75.5 |
 
-Decoding deDUP L4 is about 1.4× faster than parsing uncompressed JSON and about 15% faster than
+Decoding deDUP L4 is about 1.4× faster than parsing uncompressed JSON and about 9% faster than
 MessagePack in aggregate (faster on 9 of the 14 documents), while transferring less than a quarter
-of the bytes. Encoding is about 2.8× faster than JSON+gzip and about 2.0× slower than JSON+zstd at
+of the bytes. Encoding is about 2.7× faster than JSON+gzip and about 1.9× slower than JSON+zstd at
 level 3.
 
 **Stronger compressor settings.** At their highest settings the byte compressors close the size
@@ -152,20 +152,20 @@ of the same document and has to be shared with the reader in advance.
 | dataset | records | mean JSON size | deDUP L4 | MessagePack | JSON+zstd-19 | JSON+brotli-11 | JSON+zstd-3+dict | JSON+zstd-19+dict |
 |---|--:|--:|--:|--:|--:|--:|--:|--:|
 | instruments | 120 | 73 B | 84.7% | 72.5% | 94.0% | 97.8% | 31.7% | 37.1% |
-| apache_builds | 437 | 106 B | 93.4% | 89.6% | 86.2% | 82.9% | 39.0% | 33.7% |
-| random | 500 | 460 B | 83.1% | 82.5% | 71.3% | 58.5% | 19.8% | 16.6% |
-| semanticscholar-corpus | 1000 | 1658 B | 64.5% | 93.3% | 55.3% | 46.0% | 40.4% | 36.4% |
-| citm_catalog | 121 | 1869 B | 18.4% | 68.3% | 15.9% | 13.9% | 8.6% | 6.0% |
-| twitter | 50 | 4746 B | 38.5% | 86.1% | 32.4% | 26.7% | 15.4% | 12.5% |
-| **all records** | **2228** | | **60.0%** | **89.1%** | **51.6%** | **43.1%** | **32.9%** | **29.3%** |
+| apache_builds | 437 | 106 B | 93.1% | 89.6% | 86.2% | 82.9% | 39.0% | 33.7% |
+| random | 500 | 460 B | 82.7% | 82.5% | 71.3% | 58.5% | 19.8% | 16.6% |
+| semanticscholar-corpus | 1000 | 1658 B | 62.8% | 93.3% | 55.3% | 46.0% | 40.4% | 36.4% |
+| citm_catalog | 121 | 1869 B | 18.0% | 68.3% | 15.9% | 13.9% | 8.6% | 6.0% |
+| twitter | 50 | 4746 B | 37.7% | 86.1% | 32.4% | 26.7% | 15.4% | 12.5% |
+| **all records** | **2228** | | **58.7%** | **89.1%** | **51.6%** | **43.1%** | **32.9%** | **29.3%** |
 
 ![Size of single-record messages relative to compact JSON for MessagePack, JSON+zstd-19, JSON+brotli-11, deDUP L4 and JSON+zstd-19 with a shared dictionary](docs/charts/small.svg)
 
 A self-contained message of one record has little to deduplicate. In aggregate deDUP L4 is
 smaller than MessagePack, though not on the three datasets with records under 500 bytes; it is
-larger than JSON+zstd-19 (60.0% against 51.6%) and than JSON+Brotli-11 (43.1%), and a shared
-dictionary is far ahead (29.3%). Encoding all the records takes 45 ms with deDUP L4 against
-287 ms with zstd-19; decoding takes 16 ms against 19 ms.
+larger than JSON+zstd-19 (58.7% against 51.6%) and than JSON+Brotli-11 (43.1%), and a shared
+dictionary is far ahead (29.3%). Encoding all the records takes 49 ms with deDUP L4 against
+300 ms with zstd-19; decoding takes 17 ms against 20 ms.
 
 ## 4. Limitations
 
