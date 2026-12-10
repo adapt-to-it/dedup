@@ -175,14 +175,15 @@ the compact text, encode time in seconds, single thread
 
 | dataset | deDUP L4 | deDUP max | zstd-19 long | brotli-11 | xz -9e | Aqueous -9 |
 |---|--:|--:|--:|--:|--:|--:|
-| GH Archive (300 MB) | 5.83% (1.6) | **5.25%** (89) | 5.60% (79) | 5.92% (285) | 5.37% (112) | 6.56% (51) |
-| Amazon reviews (312 MB) | 20.49% (4.4) | 17.75% (133) | 20.24% (155) | 19.60% (515) | 18.62% (207) | **17.52%** (41) |
-| Amazon products (204 MB) | 13.16% (2.8) | 11.60% (75) | 12.15% (80) | 12.20% (295) | **11.14%** (103) | 11.56% (36) |
+| GH Archive (300 MB) | 5.83% (1.6) | **5.18%** (51) | 5.60% (79) | 5.92% (285) | 5.37% (112) | 6.56% (51) |
+| Amazon reviews (312 MB) | 20.49% (4.4) | 17.73% (125) | 20.24% (155) | 19.60% (515) | 18.62% (207) | **17.52%** (41) |
+| Amazon products (204 MB) | 13.16% (2.8) | 11.54% (72) | 12.15% (80) | 12.20% (295) | **11.14%** (103) | 11.56% (36) |
 
 ![Size and encode time on three large JSON Lines files for deDUP L4, deDUP max, zstd-3, zstd-19 long, brotli-11, xz -9e and Aqueous -9](docs/charts/jsonl.svg)
 
 *deDUP max* is level 4 with optimal LZ parsing (`EncodeOptions::optimal`): same format and
-decoder, 0.4–0.7 s to decode each file, but it writes about as slowly as xz. Level 4 alone is
+decoder, 0.4–0.7 s to decode each file, never larger than level 4 (each stream keeps the smaller
+of the optimal and the greedy parse), but it writes faster than xz -9e (in half to two thirds of its time). Level 4 alone is
 the fast choice; on free text (reviews, descriptions) the gap to xz comes from its Huffman
 coding, where context-modelling coders do better.
 
@@ -192,7 +193,7 @@ coding, where context-modelling coders do better.
   deduplicate, and byte compressors with a shared dictionary are much smaller (§3). Sending
   several records per message is where the format pays off.
 - **Encoding speed.** zstd at level 3 encodes faster; deDUP spends the difference on finding
-  repetitions. The optimal parsing option writes about as slowly as xz -9e (§3).
+  repetitions. The optimal parsing option takes half to two thirds of the time of xz -9e (§3).
 - **No random update in place.** Changing a value requires re-encoding the message; the
   format is designed for transfer, not as a mutable store.
 - **JavaScript type mapping.** Dates map to `Date` (millisecond precision, offset not kept)
