@@ -4,7 +4,7 @@ build-backend = "maturin"
 
 [project]
 name = "dedup-format"
-version = "0.1.0"
+version = "0.2.0"
 description = "deDUP: a compact binary format for transferring structured data, with deduplication of keys, shapes and values"
 readme = "README.md"
 requires-python = ">=3.9"
