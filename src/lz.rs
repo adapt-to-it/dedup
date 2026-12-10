@@ -35,6 +35,14 @@ pub(crate) const MAX_DIST: usize = 1 << 24;
 /// Positions indexed inside a match, at most.
 const MAX_INSERT: usize = 64;
 
+/// A parsed stream: number of sequences, the 4 sub-streams, extra bits.
+type Parsed = (u64, [Vec<u8>; 4], Vec<u8>);
+
+/// Size of the mode 3 body of a parsed stream, without its length and mode byte.
+fn body_size(p: &Parsed) -> usize {
+    varint_len(p.0) + p.1.iter().map(|s| crate::huffman::plan_basic(s).total).sum::<usize>() + varint_len(p.2.len() as u64) + p.2.len()
+}
+
 /// Spare bytes `read_body` needs past a stream's end: its copies go 16 bytes at a time.
 pub const SLACK: usize = 16;
 
@@ -61,7 +69,7 @@ pub struct LzEncoder {
     row_bits: u32,
     /// Skip acceleration of this encoder (see `SKIP_SHIFT`).
     skip_shift: u32,
-    /// Optimal parser, when enabled: it replaces the greedy parse below.
+    /// Optimal parser, when enabled: each stream takes the smaller of its parse and the greedy one.
     opt: Option<crate::lz_opt::OptFinder>,
 }
 
@@ -78,17 +86,6 @@ impl LzEncoder {
 
     /// As `with_size`, with the optimal parser when `optimal` (slower, same format).
     pub fn with_size_opt(total: usize, optimal: bool) -> Self {
-        if optimal {
-            return LzEncoder {
-                buf: Vec::with_capacity(total),
-                rows: Vec::new(),
-                tags: Vec::new(),
-                next: Vec::new(),
-                row_bits: 0,
-                skip_shift: SKIP_SHIFT,
-                opt: Some(crate::lz_opt::OptFinder::new(total)),
-            };
-        }
         let per_slot = if total < DENSE_BELOW { 2 } else { 8 };
         let want = (total / (per_slot * ROW_LEN)).max(1).next_power_of_two().trailing_zeros();
         let row_bits = want.clamp(MIN_ROW_BITS, MAX_ROW_BITS);
@@ -99,7 +96,7 @@ impl LzEncoder {
             next: vec![0u8; 1 << row_bits],
             row_bits,
             skip_shift: if total < SLOW_SKIP_BELOW { SKIP_SHIFT_SMALL } else { SKIP_SHIFT },
-            opt: None,
+            opt: optimal.then(|| crate::lz_opt::OptFinder::new(total)),
         }
     }
 
@@ -140,19 +137,21 @@ impl LzEncoder {
     }
 
     /// Parses `raw` into sequences: (number of sequences, the 4 sub-streams, extra bits).
-    fn parse(&mut self, raw: &[u8]) -> Option<(u64, [Vec<u8>; 4], Vec<u8>)> {
+    fn parse(&mut self, raw: &[u8]) -> Option<Parsed> {
         let start = self.buf.len();
         self.buf.extend_from_slice(raw);
         let end = self.buf.len();
-        if let Some(opt) = self.opt.as_mut() {
-            if raw.len() < 8 {
-                opt.index(&self.buf, start, end);
-                return None;
-            }
-            let seqs = opt.parse(&self.buf, start, end);
-            if seqs.is_empty() {
-                return None;
-            }
+        let greedy = self.parse_greedy(start, end);
+        let Some(opt) = self.opt.as_mut() else { return greedy };
+        if raw.len() < 8 {
+            opt.index(&self.buf, start, end);
+            return greedy;
+        }
+        let seqs = opt.parse(&self.buf, start, end);
+        if seqs.is_empty() {
+            return greedy;
+        }
+        let optimal = {
             let (mut lits, mut lit_lens, mut match_lens, mut codes) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
             let mut extra = BitWriter::default();
             let mut pos = start;
@@ -165,9 +164,20 @@ impl LzEncoder {
             }
             assert!(pos <= end, "lz_opt: sequences past the end of the stream");
             lits.extend_from_slice(&self.buf[pos..end]);
-            return Some((seqs.len() as u64, [lits, lit_lens, match_lens, codes], extra.finish()));
+            (seqs.len() as u64, [lits, lit_lens, match_lens, codes], extra.finish())
+        };
+        // the optimal parse prices with estimates and keeps one state per position: a new
+        // distance that pays off only through the repeated distances after it is never taken,
+        // and on such streams the greedy parse is smaller
+        match greedy {
+            Some(g) if body_size(&g) <= body_size(&optimal) => Some(g),
+            _ => Some(optimal),
         }
-        if raw.len() < 8 {
+    }
+
+    /// Greedy parse of `buf[start..end]` with one-step lazy matching; indexes the positions.
+    fn parse_greedy(&mut self, start: usize, end: usize) -> Option<Parsed> {
+        if end - start < 8 {
             for p in start..end {
                 self.index(p);
             }

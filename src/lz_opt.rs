@@ -13,7 +13,7 @@ pub struct Seq {
 }
 
 /// Longest match searched and coded.
-const MAX_LEN: usize = 256;
+const MAX_LEN: usize = SEGMENT;
 /// Tree nodes visited per position.
 const DEPTH: usize = 24;
 /// Candidates kept per position, of strictly increasing length.
@@ -178,7 +178,7 @@ impl OptFinder {
             let longest = found.last().map_or(0, |&(_, len)| len);
             if longest >= NICE {
                 for q in p + 1..p + longest {
-                    self.find(buf, q, (seg_end - q).min(MAX_LEN), &mut found);
+                    self.find(buf, q, (seg_end - q).min(NICE), &mut found);
                     offs.push(all.len());
                 }
                 p += longest;
@@ -280,7 +280,12 @@ fn dp(
     nodes[0].cost = 0.0;
     // (code, shortest length, longest length)
     let mut cands: Vec<(u64, usize, usize)> = Vec::with_capacity(MAX_CANDS + 3);
+    // positions inside a match of at least `NICE` bytes taken at once: not expanded
+    let mut skip_to = 0;
     for i in 0..n {
+        if i < skip_to {
+            continue;
+        }
         let p = seg + i;
         let node = nodes[i];
         let max = (seg_end - p).min(MAX_LEN);
@@ -306,6 +311,18 @@ fn dp(
 
         let ll_code = code_of(node.state.lit_run as u64);
         let ll_base = ll[ll_code.0 as usize] + ll_code.1 as f32;
+        // a match of at least `NICE` bytes is taken as it is, as zstd does past its sufficient
+        // length: the longest, a repeated distance first on equal length
+        if let Some((code, _, len)) = long_match(&cands) {
+            let mut rep = node.state.rep;
+            rep_update(&mut rep, code);
+            let c_code = code_of(code);
+            let m = code_of((len - MIN_MATCH) as u64);
+            let cost = node.cost + ll_base + mc[c_code.0 as usize] + c_code.1 as f32 + ml[m.0 as usize] + m.1 as f32;
+            relax(&mut nodes, i + len, cost, len, code, State { lit_run: 0, rep });
+            skip_to = i + len;
+            continue;
+        }
         let lit_cost = node.cost + lit[buf[p] as usize];
         let lit_state = State { lit_run: node.state.lit_run + 1, rep: node.state.rep };
         relax(&mut nodes, i + 1, lit_cost, 0, 0, lit_state);
@@ -361,6 +378,11 @@ fn hash(buf: &[u8], p: usize, bits: u32) -> usize {
 /// Length of the common prefix of `buf[c..]` and `buf[p..]` (`c < p`), at most `max`, which
 /// must not exceed `buf.len() - p`. Compares 8 bytes at a time.
 #[inline]
+/// The longest candidate of at least `NICE` bytes, a repeated distance first on equal length.
+fn long_match(cands: &[(u64, usize, usize)]) -> Option<(u64, usize, usize)> {
+    cands.iter().copied().filter(|&(_, _, len)| len >= NICE).max_by_key(|&(code, _, len)| (len, std::cmp::Reverse(code)))
+}
+
 fn common(buf: &[u8], c: usize, p: usize, max: usize) -> usize {
     let mut n = 0;
     while n + 8 <= max {
