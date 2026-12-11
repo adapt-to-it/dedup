@@ -29,6 +29,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      # the prebuilt cargo-fuzz is a musl binary and defaults --target to its own triple, which
+      # AddressSanitizer does not support: build for the runner's glibc target
+      FUZZ_TARGET: x86_64-unknown-linux-gnu
       SECONDS_PER_TARGET: ${{ inputs.seconds || (github.event_name == 'schedule' && '600') || '120' }}
     steps:
       - uses: actions/checkout@v4
@@ -39,12 +42,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-fuzz
-      - run: cargo fuzz build
+      - run: cargo fuzz build --target "$FUZZ_TARGET"
       - run: cargo run -q --manifest-path fuzz/Cargo.toml --example seed
       - name: run the targets
         run: |
           for t in decode decode_block roundtrip lz; do
-            cargo fuzz run "$t" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 -timeout=10 -print_final_stats=1
+            cargo fuzz run --target "$FUZZ_TARGET" "$t" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 -timeout=10 -print_final_stats=1
           done
       - uses: actions/upload-artifact@v4
         if: failure()
