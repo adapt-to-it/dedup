@@ -1,6 +1,6 @@
 [package]
 name = "dedup-format"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 description = "deDUP: compact binary serialization format with in-message deduplication, columnar encoding and entropy coding"
 license = "MIT OR Apache-2.0"

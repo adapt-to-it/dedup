@@ -2,8 +2,8 @@
 
 1. Update the version in `Cargo.toml`, `bindings/*/Cargo.toml`, `playground/Cargo.toml`,
    `bindings/python/pyproject.toml` and `bindings/*/package.json`, then check them:
-   `scripts/check-version.sh v0.2.0`.
-2. Create and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+   `scripts/check-version.sh v0.3.0`.
+2. Create and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 3. The **Release** workflow checks that every manifest carries the tag's version, builds wheels
    (Linux x86_64/aarch64, macOS arm64/x86_64, Windows x64), Node addons for the same platforms
    and the WebAssembly package, and attaches them to a GitHub Release.

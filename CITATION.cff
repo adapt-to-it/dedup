@@ -9,8 +9,8 @@ url: "https://github.com/adapt-to-it/dedup"
 license:
   - MIT
   - Apache-2.0
-version: "0.2.0"
-date-released: "2026-12-10"
+version: "0.3.0"
+date-released: "2026-12-11"
 keywords:
   - serialization
   - binary format

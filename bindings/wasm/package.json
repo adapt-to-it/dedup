@@ -1,6 +1,6 @@
 {
   "name": "dedup-format-wasm",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "deDUP: a compact binary format for transferring structured data (WebAssembly, for browsers and Node)",
   "type": "module",
   "exports": {

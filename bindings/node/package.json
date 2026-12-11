@@ -1,6 +1,6 @@
 {
   "name": "dedup-format",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "deDUP: a compact binary format for transferring structured data (native addon for Node)",
   "main": "index.js",
   "types": "index.d.ts",
