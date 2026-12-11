@@ -1,0 +1,24 @@
+//! Arbitrary bytes + block number → `decode_block_with_limit` and `BlockReader::with_limit`.
+//! The first byte is the block number, the rest is the message.
+#![no_main]
+use dedup::Error;
+use libfuzzer_sys::fuzz_target;
+
+const LIMIT: u64 = 64 << 20;
+
+fuzz_target!(|data: &[u8]| {
+    let Some((&n, msg)) = data.split_first() else { return };
+    let n = n as usize;
+    let one = dedup::decode_block_with_limit(msg, n, LIMIT);
+    if let Ok(reader) = dedup::BlockReader::with_limit(msg, LIMIT) {
+        let other = reader.block(n);
+        // the two paths read the same index: same answer, unless one ran out of budget (the reader
+        // gives the legend and the block a budget each, `decode_block` one for both)
+        if one != Err(Error::Limit) && other != Err(Error::Limit) {
+            assert_eq!(other, one);
+        }
+        for i in 0..reader.len().min(64) {
+            let _ = reader.block(i);
+        }
+    }
+});

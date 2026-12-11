@@ -1,0 +1,53 @@
+name: Fuzz
+
+# Builds the fuzz targets (cargo-fuzz, libFuzzer, nightly) and runs each one briefly on the seed
+# corpus: it catches a regression of the decoder on hostile input, not a deep search. The long
+# runs are local (RELEASING.md, Fuzzing). Separate workflow: a nightly breakage does not stop CI.
+on:
+  push:
+    branches: [main]
+    paths: ["src/**", "fuzz/**", "tests/golden.rs", "conformance/vectors.json", ".github/workflows/fuzz.yml"]
+  pull_request:
+    paths: ["src/**", "fuzz/**", "tests/golden.rs", "conformance/vectors.json", ".github/workflows/fuzz.yml"]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: "Seconds per target"
+        default: "120"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      SECONDS_PER_TARGET: ${{ inputs.seconds || (github.event_name == 'schedule' && '600') || '120' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuzz
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - run: cargo fuzz build
+      - run: cargo run -q --manifest-path fuzz/Cargo.toml --example seed
+      - name: run the targets
+        run: |
+          for t in decode decode_block roundtrip lz; do
+            cargo fuzz run "$t" -- -max_total_time="$SECONDS_PER_TARGET" -rss_limit_mb=2048 -timeout=10 -print_final_stats=1
+          done
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-artifacts
+          path: fuzz/artifacts/

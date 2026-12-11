@@ -1,6 +1,7 @@
 //! Direct decoding of level 4: values built from the columns, without reassembling the §6 bytes.
 use super::{check_consumed, open, unzigzag, Sink, UnpackSink, Walker, MAX_DEPTH, OFFSET_PLANE, TUPLE_MAX};
 use crate::decode::{value_at, Scope};
+use crate::limit;
 use crate::value::{Date, Error, Value};
 use crate::wire::{dec_float_off_value, dec_float_value, Reader};
 
@@ -8,6 +9,7 @@ use crate::wire::{dec_float_off_value, dec_float_value, Reader};
 pub(crate) fn unpack_values(packed: &[u8], roots: u64, shape_lens: &[usize], scope: &Scope) -> Result<Vec<Value>, Error> {
     let (sink, count) = open(packed)?;
     let mut w = Walker::new(sink, shape_lens);
+    limit::charge_n(roots, limit::VALUE)?;
     let mut out = Vec::with_capacity(w.cap(0, roots));
     for _ in 0..roots {
         out.push(w.build(0, 0, scope, false)?);
@@ -103,9 +105,11 @@ impl Walker<'_, UnpackSink> {
     fn str_value(&mut self, stream: usize, derived: bool) -> Result<Value, Error> {
         let bytes = if derived {
             self.derived(stream)?;
+            limit::charge(self.scratch.len() as u64)?;
             self.scratch.clone()
         } else {
             let r = self.sink.until_end(stream)?;
+            limit::charge(r.len() as u64)?;
             self.recent.push_at(r.clone());
             self.sink.bytes(r).to_vec()
         };
@@ -174,6 +178,7 @@ impl Walker<'_, UnpackSink> {
         match ty {
             0x7 => {
                 let n = self.param(stream, low, false)?;
+                limit::charge_n(n, limit::VALUE)?;
                 let mut items = Vec::with_capacity(self.cap(stream, n));
                 if in_list && (2..=TUPLE_MAX).contains(&n) {
                     for i in 0..n as usize {
@@ -189,6 +194,7 @@ impl Walker<'_, UnpackSink> {
             }
             0x8 => {
                 let n = self.param(stream, low, false)?;
+                limit::charge_n(n, limit::PAIR)?;
                 let mut pairs = Vec::with_capacity(self.cap(stream, n));
                 for _ in 0..n {
                     let k = self.varint(stream, false)?;
@@ -204,6 +210,7 @@ impl Walker<'_, UnpackSink> {
                 }
                 let s = s as usize;
                 let shape = scope.get_shape(s as u64)?;
+                limit::charge_n(self.shape_lens[s] as u64, limit::PAIR)?;
                 let mut pairs = Vec::with_capacity(self.shape_lens[s]);
                 for i in 0..self.shape_lens[s] {
                     let col = self.column(s, i);

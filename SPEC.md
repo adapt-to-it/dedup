@@ -455,3 +455,11 @@ Guaranteed baseline: **SSE2** (x86-64) and **NEON** (ARMv8).
 | Token selection algorithm | encoder, not normative | prototype: natural boundaries + common prefix between sorted strings; learned BPE as a future option |
 | Level 4: per-column dictionary of repeated strings | future version | measured on the corpus: smaller on few documents, larger on others; needs a per-column choice by the encoder |
 | Level 4: literals coded by context | future version | estimated gain of a few percent on string-heavy documents; four Huffman tables per stream and a slower decoder |
+
+---
+
+## 14. Security considerations (not normative)
+
+A message can describe far more data than it takes. Level 4 is the obvious case: a stream in mode 2 repeats one byte up to its declared length, and a mode-3 match copies up to the whole stream, so about a dozen bytes can declare a stream of 2²⁸ null tags. Value references (tag `A`, §6) and tokens (§6.3) amplify without any compression: a long string in the legend, referenced from every record, is copied once per reference. The limits of §7.1 bound the data of one block, not of a message, and not the memory of the values built from it, which in a typical implementation is tens of bytes per value.
+
+A decoder that reads untrusted input should therefore bound the memory it allocates for a message, and check the bound before allocating: when it reads a declared length or count, not after building the values. The reference implementation offers `decode_with_limit`, `decode_block_with_limit` and `BlockReader::with_limit`, which fail with `Error::Limit` once the estimate of the decoded data passes the budget given; `decode` has no budget. The reference decoder is fuzzed with cargo-fuzz (`fuzz/`, described in `RELEASING.md`).
