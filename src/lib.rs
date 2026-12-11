@@ -8,8 +8,9 @@ pub mod huffman;
 pub mod lz;
 pub mod lz_opt;
 pub mod entropy;
+mod limit;
 
-pub use decode::{decode, decode_block, BlockReader};
+pub use decode::{decode, decode_block, decode_block_with_limit, decode_with_limit, BlockReader};
 pub use encode::{encode, EncodeOptions};
 pub use value::{Date, Decimal, Error, Key, Legend, Value};
 #[cfg(test)]

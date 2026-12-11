@@ -198,6 +198,11 @@ coding, where context-modelling coders do better.
   format is designed for transfer, not as a mutable store.
 - **JavaScript type mapping.** Dates map to `Date` (millisecond precision, offset not kept)
   and integers beyond 2⁵³ to `BigInt`.
+- **Untrusted input.** A few bytes of a valid message can expand to gigabytes of values (a run
+  of one byte, a long LZ match, a string referenced many times). For input you do not trust use
+  `decode_with_limit` (or `decode_block_with_limit`, `BlockReader::with_limit`), which stops with
+  `Error::Limit` before passing a memory budget; `decode` has none (SPEC §14). The bindings (Python,
+  Node, WebAssembly, C) do not expose the budget yet. The decoder is fuzzed (RELEASING.md).
 - **Canonical encoding** is not defined yet: two conforming encoders may produce different
   bytes for the same data.
 
@@ -271,7 +276,7 @@ python3 scripts/bench_jsonl.py path/to/folder [--aqr path/to/aqr]   # bench_json
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),
 `sh scripts/build-packages.sh` (packages in `dist/`). The bindings need Python 3 with
 `maturin` in `.venv`, Node.js, the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`
-0.2.130. Release process: [RELEASING.md](RELEASING.md).
+0.2.130. Release process and fuzzing: [RELEASING.md](RELEASING.md).
 
 ## Citation
 

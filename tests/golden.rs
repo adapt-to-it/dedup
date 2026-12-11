@@ -5,7 +5,8 @@ fn s(x: &str) -> Value { Value::Str(x.into()) }
 fn map(p: &[(&str, Value)]) -> Value { Value::Map(p.iter().map(|(k, v)| ((*k).into(), v.clone())).collect()) }
 
 /// SPEC §9: two records with shape F0 and reference V0.
-fn example() -> Vec<u8> {
+/// The builders are `pub`: the fuzzer reads them for its seed corpus (`fuzz/examples/seed.rs`).
+pub fn example() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
     m.extend_from_slice(&[0x01, 0x03, 0x1D]);
     m.extend_from_slice(b"\x03\x02id\x04nome\x05stato");
@@ -19,7 +20,7 @@ fn example() -> Vec<u8> {
 }
 
 /// Global tokens, legend delta in block 2, index and trailer.
-fn blocks() -> Vec<u8> {
+pub fn blocks() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
     m.extend_from_slice(&[0x01, 0x16, 0x10]);
     m.extend_from_slice(b"\x01\x05stato\x00\x00\x01\x05attiv");
@@ -52,12 +53,18 @@ fn tokens_delta_index() {
     assert_eq!(decode_block(&m, 2), Err(Error::BadBlock));
 }
 
-#[test]
-fn scalars_without_legend() {
+/// Scalars of every type in a message with an empty legend.
+pub fn scalars() -> Vec<u8> {
     let mut m = b"DDUP".to_vec();
     m.extend_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x01, 0x1C, 0x79]);
     m.extend_from_slice(&[0xB0, 0x80, 0x89, 0x7A, 0xC0, 0xF2, 0xC0, 0x01, 0x02, 0xB2, 0xF0, 0xA8, 0x02]);
     m.extend_from_slice(&[0x24, 0x1F, 0xAC, 0x02, 0x30, 0x00, 0x00, 0xC0, 0x3F, 0x02, 0x00, 0x62, 0x01, 0x02]);
+    m
+}
+
+#[test]
+fn scalars_without_legend() {
+    let m = scalars();
     let want = vec![Value::List(vec![
         Value::Date(Date::Timestamp(1_000_000)),
         Value::Decimal(Decimal { mantissa: 12345, scale: 2 }),

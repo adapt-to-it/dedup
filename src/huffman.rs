@@ -199,6 +199,7 @@ pub fn read_stream(r: &mut Reader, hist: &mut Vec<u8>) -> Result<std::ops::Range
     if len > MAX_STREAM_LEN - hist.len().min(MAX_STREAM_LEN) {
         return Err(Error::BadBlock);
     }
+    crate::limit::charge(len as u64)?;
     let start = hist.len();
     match r.u8()? {
         3 => crate::lz::read_body(r, len, hist)?,
@@ -218,6 +219,7 @@ pub fn read_basic_max(r: &mut Reader, max: usize) -> Result<Vec<u8>, Error> {
     if len > max {
         return Err(Error::BadBlock);
     }
+    crate::limit::charge(len as u64)?;
     let m = r.u8()?;
     let mut out = Vec::new();
     read_mode(r, m, len, &mut out)?;

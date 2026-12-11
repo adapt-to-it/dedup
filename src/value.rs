@@ -64,6 +64,8 @@ pub enum Error {
     BadUtf8,
     Crc,
     BadBlock,
+    /// The decoded data would exceed the budget given to `decode_with_limit`.
+    Limit,
 }
 
 pub const MAGIC: [u8; 4] = *b"DDUP";

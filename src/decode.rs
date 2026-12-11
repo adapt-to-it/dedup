@@ -5,6 +5,7 @@ use crate::value::{
     MAGIC, T_BYTES, T_CONST, T_DATE, T_DEC, T_FLOAT, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE,
     T_STR, T_TSTR, T_UINT, VERSION,
 };
+use crate::limit;
 use crate::wire::Reader;
 
 /// All root values of the message, in order.
@@ -27,6 +28,20 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Value>, Error> {
     Ok(out)
 }
 
+/// Like `decode`, for untrusted input: fails with `Error::Limit` before the decoded data would
+/// take more than about `max_bytes` of memory. A few bytes of a compressed message can expand to
+/// gigabytes (SPEC §14); `decode` accepts them, this function stops them. The estimate counts the
+/// decoded streams, 32 bytes per value, 48 per map pair and the bytes of strings, byte strings,
+/// keys and tokens; peak memory stays within a small multiple of `max_bytes`.
+pub fn decode_with_limit(bytes: &[u8], max_bytes: u64) -> Result<Vec<Value>, Error> {
+    limit::with(max_bytes, || decode(bytes))
+}
+
+/// `decode_block` with the memory budget of `decode_with_limit`.
+pub fn decode_block_with_limit(bytes: &[u8], block_no: usize, max_bytes: u64) -> Result<Vec<Value>, Error> {
+    limit::with(max_bytes, || decode_block(bytes, block_no))
+}
+
 /// Root values of a message without legend (SPEC §4.2): one stream, values up to its end.
 fn plain(bytes: &[u8], start: usize) -> Result<Vec<Value>, Error> {
     let mut r = Reader { buf: bytes, pos: start };
@@ -38,6 +53,7 @@ fn plain(bytes: &[u8], start: usize) -> Result<Vec<Value>, Error> {
     let mut body = Reader::new(&hist[range]);
     let mut out = Vec::new();
     while body.remaining() > 0 {
+        limit::charge(limit::VALUE)?;
         out.push(plain_value(&mut body, 0).map_err(bad_eof)?);
     }
     Ok(out)
@@ -54,6 +70,7 @@ fn plain_value(r: &mut Reader, depth: usize) -> Result<Value, Error> {
     match ty {
         T_LIST => {
             let n = r.param(low)?;
+            limit::charge_n(n, limit::VALUE)?;
             let mut items = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
                 items.push(plain_value(r, depth + 1)?);
@@ -62,9 +79,11 @@ fn plain_value(r: &mut Reader, depth: usize) -> Result<Value, Error> {
         }
         T_KMAP => {
             let n = r.param(low)?;
+            limit::charge_n(n, limit::PAIR)?;
             let mut pairs = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
                 let len = r.varint()?;
+                limit::charge(len)?;
                 let key: Key = std::str::from_utf8(take64(r, len)?).map_err(|_| Error::BadUtf8)?.into();
                 pairs.push((key, plain_value(r, depth + 1)?));
             }
@@ -109,11 +128,23 @@ pub struct BlockReader<'a> {
     start: usize,
     index_at: usize,
     offsets: Vec<usize>,
+    /// Budget of each `block` call, as in `decode_with_limit`.
+    max_bytes: Option<u64>,
 }
 
 impl<'a> BlockReader<'a> {
     /// `Err(Error::BadBlock)` if the message has no index.
     pub fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        Self::open(bytes, None)
+    }
+
+    /// Like `new`, for untrusted input: reading the global legend, and then each `block` call,
+    /// has the memory budget `max_bytes` of `decode_with_limit`.
+    pub fn with_limit(bytes: &'a [u8], max_bytes: u64) -> Result<Self, Error> {
+        limit::with(max_bytes, || Self::open(bytes, Some(max_bytes)))
+    }
+
+    fn open(bytes: &'a [u8], max_bytes: Option<u64>) -> Result<Self, Error> {
         let (flags, global, start) = header(bytes)?;
         if flags & F_INDEX == 0 {
             return Err(Error::BadBlock);
@@ -127,7 +158,7 @@ impl<'a> BlockReader<'a> {
             ir.varint().map_err(bad_eof)?;
             offsets.push(usize::try_from(off).map_err(|_| Error::BadBlock)?);
         }
-        Ok(BlockReader { bytes, flags, global, start, index_at, offsets })
+        Ok(BlockReader { bytes, flags, global, start, index_at, offsets, max_bytes })
     }
 
     /// Number of blocks in the index.
@@ -141,6 +172,13 @@ impl<'a> BlockReader<'a> {
 
     /// Root values of block `block_no` (0-based), as `decode_block`.
     pub fn block(&self, block_no: usize) -> Result<Vec<Value>, Error> {
+        match self.max_bytes {
+            Some(max) => limit::with(max, || self.read_block(block_no)),
+            None => self.read_block(block_no),
+        }
+    }
+
+    fn read_block(&self, block_no: usize) -> Result<Vec<Value>, Error> {
         let offset = *self.offsets.get(block_no).ok_or(Error::BadBlock)?;
         if offset < self.start || offset >= self.index_at {
             return Err(Error::BadBlock);
@@ -239,6 +277,7 @@ fn block(r: &mut Reader, global: &Legend, crc: bool, ent: bool) -> Result<(Vec<V
         return Ok((vals, copy));
     }
     let mut dr = Reader::new(data);
+    limit::charge_n(count, limit::VALUE)?;
     let mut out = Vec::with_capacity(cap(count, &dr));
     for _ in 0..count {
         out.push(value(&mut dr, &scope)?);
@@ -300,6 +339,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
     match ty {
         T_LIST => {
             let n = r.param(low)?;
+            limit::charge_n(n, limit::VALUE)?;
             let mut items = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
                 items.push(value_at(r, s, depth + 1)?);
@@ -308,6 +348,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
         }
         T_MAP => {
             let n = r.param(low)?;
+            limit::charge_n(n, limit::PAIR)?;
             let mut pairs = Vec::with_capacity(cap(n, r));
             for _ in 0..n {
                 let k = r.varint()?;
@@ -319,6 +360,7 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
         T_SHAPE => {
             let i = r.param(low)?;
             let shape = s.get_shape(i)?;
+            limit::charge_n(shape.len() as u64, limit::PAIR)?;
             let mut pairs = Vec::with_capacity(shape.len());
             for &k in shape {
                 let key = s.get_key(k as u64)?.clone();
@@ -328,18 +370,18 @@ pub(crate) fn value_at(r: &mut Reader, s: &Scope, depth: usize) -> Result<Value,
         }
         T_REF => {
             let i = r.param(low)?;
-            Ok(s.get_value(i)?.clone())
+            let v = s.get_value(i)?;
+            limit::charge_clone(v)?;
+            Ok(v.clone())
         }
         T_TSTR => {
             let n = r.param(low)?;
             let mut buf = Vec::new();
             for _ in 0..n {
                 let p = r.varint()?;
-                if p % 2 == 0 {
-                    buf.extend_from_slice(s.get_token(p / 2)?);
-                } else {
-                    buf.extend_from_slice(take64(r, (p - 1) / 2)?);
-                }
+                let part = if p % 2 == 0 { s.get_token(p / 2)? } else { take64(r, (p - 1) / 2)? };
+                limit::charge(part.len() as u64)?;
+                buf.extend_from_slice(part);
             }
             String::from_utf8(buf).map(Value::Str).map_err(|_| Error::BadUtf8)
         }
@@ -401,11 +443,14 @@ fn scalar(r: &mut Reader, ty: u8, low: u8) -> Result<Value, Error> {
         T_STR => {
             let n = r.param(low)?;
             let b = take64(r, n)?;
+            limit::charge(n)?;
             String::from_utf8(b.to_vec()).map(Value::Str).map_err(|_| Error::BadUtf8)
         }
         T_BYTES => {
             let n = r.param(low)?;
-            Ok(Value::Bytes(take64(r, n)?.to_vec()))
+            let b = take64(r, n)?;
+            limit::charge(n)?;
+            Ok(Value::Bytes(b.to_vec()))
         }
         T_DATE => {
             let sub = r.param(low)?;
@@ -492,6 +537,7 @@ fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Res
     for _ in 0..nk {
         let n = r.varint()?;
         let b = take64(text.as_deref_mut().unwrap_or(r), n)?;
+        limit::charge(n)?;
         keys.push(Key::from(std::str::from_utf8(b).map_err(|_| Error::BadUtf8)?));
     }
     let ns = r.varint()?;
@@ -520,7 +566,9 @@ fn read_legend<'a>(r: &mut Reader<'a>, mut text: Option<&mut Reader<'a>>) -> Res
     let mut tokens = Vec::with_capacity(cap(nt, r));
     for _ in 0..nt {
         let n = r.varint()?;
-        tokens.push(take64(text.as_deref_mut().unwrap_or(r), n)?.to_vec());
+        let b = take64(text.as_deref_mut().unwrap_or(r), n)?;
+        limit::charge(n)?;
+        tokens.push(b.to_vec());
     }
     Ok(Legend { keys, shapes, values, tokens })
 }

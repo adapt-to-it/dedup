@@ -38,3 +38,28 @@ token is readable only by its job.
 
 - `cargo publish --dry-run -p dedup-format`: builds the crate as crates.io will see it.
 - `scripts/build-packages.sh`: builds the wheel and both npm tarballs into `dist/` for this machine.
+
+## Fuzzing
+
+The decoder reads untrusted input, so it is fuzzed with [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
+(libFuzzer, AddressSanitizer, overflow checks). The crate `fuzz/` has its own workspace and needs nightly:
+
+```sh
+rustup toolchain install nightly && cargo install cargo-fuzz
+cargo run --manifest-path fuzz/Cargo.toml --example seed   # seed corpus: conformance vectors + tests/golden.rs
+cargo +nightly fuzz run decode -- -max_total_time=3600 -rss_limit_mb=2048 -timeout=10
+```
+
+| target | input | checks |
+|---|---|---|
+| `decode` | arbitrary bytes | `decode_with_limit` (64 MiB) returns `Ok` or `Err`: no panic, overflow, hang or out-of-memory |
+| `decode_block` | block number + arbitrary bytes | the same for `decode_block_with_limit` and `BlockReader::with_limit`, which must agree |
+| `roundtrip` | arbitrary values and `EncodeOptions` | `decode(encode(v)) == v` (floats by bits), also with a budget and block by block with an index |
+| `lz` | arbitrary bytes, or streams with repetitions | `lz::read_body` (the only `unsafe` code) appends exactly the declared bytes or nothing; `LzEncoder` → `read_body` rebuilds every stream |
+
+A crash is saved in `fuzz/artifacts/<target>/`: reproduce it with `cargo +nightly fuzz run <target> <file>`,
+shrink it with `cargo +nightly fuzz tmin <target> <file>`, and keep the shrunk input as a test in `tests/` (as in `tests/limits.rs`).
+The targets decode with a budget: without it, inputs of a few bytes that legitimately expand to gigabytes
+(SPEC §14) end in timeouts and hide every other finding.
+Add `-fork=N -ignore_crashes=1` to use N cores and keep going after a crash. CI (`.github/workflows/fuzz.yml`)
+builds the targets and runs each for two minutes on pull requests, ten minutes every Monday.
