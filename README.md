@@ -201,8 +201,9 @@ coding, where context-modelling coders do better.
 - **Untrusted input.** A few bytes of a valid message can expand to gigabytes of values (a run
   of one byte, a long LZ match, a string referenced many times). For input you do not trust use
   `decode_with_limit` (or `decode_block_with_limit`, `BlockReader::with_limit`), which stops with
-  `Error::Limit` before passing a memory budget; `decode` has none (SPEC §14). The bindings (Python,
-  Node, WebAssembly, C) do not expose the budget yet. The decoder is fuzzed (RELEASING.md).
+  `Error::Limit` before passing a memory budget; `decode` has none (SPEC §14). In the bindings:
+  `max_bytes=` in Python, `{ maxBytes }` in Node and WebAssembly, `dd_reader_new_limit` in C.
+  The decoder is fuzzed (RELEASING.md).
 - **Canonical encoding** is not defined yet: two conforming encoders may produce different
   bytes for the same data.
 

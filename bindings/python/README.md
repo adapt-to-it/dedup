@@ -26,4 +26,8 @@ assert dedup.decode_many(blob) == [{"a": 1}, {"a": 2}]
 Errors: `TypeError` for types that cannot be represented, `OverflowError` for integers beyond 64 bits,
 `ValueError` for invalid messages.
 
+Untrusted input: a few bytes of a valid message can expand to gigabytes. Pass a budget, for
+example `dedup.decode(data, max_bytes=64 << 20)`: the decoder raises `ValueError("Limit")` before
+the decoded data would take more than about that much memory. Without `max_bytes` there is no limit.
+
 Format: version 1. Specification and conformance vectors are in the project repository.

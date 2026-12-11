@@ -33,6 +33,27 @@ fn encode_opts(opts: JsUnknown) -> Result<EncodeOptions> {
     Ok(EncodeOptions { entropy, optimal, ..Default::default() })
 }
 
+/// `maxBytes` of the decode options: `None` without options or without the field.
+fn decode_limit(opts: JsUnknown) -> Result<Option<u64>> {
+    match opts.get_type()? {
+        ValueType::Undefined | ValueType::Null => return Ok(None),
+        ValueType::Object => {}
+        _ => return Err(bad("opts must be an object")),
+    }
+    let v = opts.coerce_to_object()?.get_named_property::<JsUnknown>("maxBytes")?;
+    match v.get_type()? {
+        ValueType::Undefined => Ok(None),
+        ValueType::Number => {
+            let n = v.coerce_to_number()?.get_double()?;
+            if !(n >= 0.0 && n <= 9007199254740991.0 && n.fract() == 0.0) {
+                return Err(bad("maxBytes must be a non-negative safe integer"));
+            }
+            Ok(Some(n as u64))
+        }
+        _ => Err(bad("maxBytes must be a number")),
+    }
+}
+
 fn is_map(env: &Env, obj: &JsObject) -> Result<bool> {
     let ctor: JsFunction = env.get_global()?.get_named_property("Map")?;
     obj.instanceof(ctor)
@@ -231,14 +252,19 @@ fn to_js(env: &Env, v: &Value) -> Result<JsUnknown> {
     })
 }
 
-fn decode_roots(data: JsUnknown) -> Result<Vec<Value>> {
+fn decode_roots(data: JsUnknown, opts: JsUnknown) -> Result<Vec<Value>> {
+    let limit = decode_limit(opts)?;
     if !data.is_buffer()? {
         return Err(bad("decode: expected a Uint8Array"));
     }
     let buf: JsBuffer = data.try_into()?;
     let bytes = buf.into_value()?;
     let raw: &[u8] = bytes.as_ref();
-    dedup::decode(raw).map_err(|e| bad(&format!("{:?}", e)))
+    match limit {
+        Some(max) => dedup::decode_with_limit(raw, max),
+        None => dedup::decode(raw),
+    }
+    .map_err(|e| bad(&format!("{:?}", e)))
 }
 
 fn encode_roots(env: &Env, roots: &[Value], opts: JsUnknown) -> Result<JsBuffer> {
@@ -270,8 +296,8 @@ pub fn encode_many(env: Env, array: JsUnknown, opts: JsUnknown) -> Result<JsBuff
 
 /// Decode a message with a single root.
 #[napi(js_name = "decode")]
-pub fn decode(env: Env, data: JsUnknown) -> Result<JsUnknown> {
-    let roots = decode_roots(data)?;
+pub fn decode(env: Env, data: JsUnknown, opts: JsUnknown) -> Result<JsUnknown> {
+    let roots = decode_roots(data, opts)?;
     if roots.len() != 1 {
         return Err(bad("decode: the message must have a single root"));
     }
@@ -280,8 +306,8 @@ pub fn decode(env: Env, data: JsUnknown) -> Result<JsUnknown> {
 
 /// Decode a message into an array of all its roots.
 #[napi(js_name = "decodeMany")]
-pub fn decode_many(env: Env, data: JsUnknown) -> Result<JsObject> {
-    let roots = decode_roots(data)?;
+pub fn decode_many(env: Env, data: JsUnknown, opts: JsUnknown) -> Result<JsObject> {
+    let roots = decode_roots(data, opts)?;
     let mut arr = env.create_array_with_length(roots.len())?;
     for (i, r) in roots.iter().enumerate() {
         arr.set_element(i as u32, to_js(&env, r)?)?;

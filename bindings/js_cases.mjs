@@ -70,5 +70,13 @@ export function run(m, name) {
     Array.from(m.encodeMany(texts, { level4: false })),
   );
   assert.throws(() => m.encode(1, { optimal: 1 }));
+  // Memory budget for untrusted input: these 12 bytes are 52 million nulls (about 1.7 GB).
+  const bomb = Uint8Array.from(Buffer.from("444455500180aeccfe180200", "hex"));
+  assert.throws(() => m.decodeMany(bomb, { maxBytes: 1 << 20 }), /Limit/);
+  assert.throws(() => m.decode(bomb, { maxBytes: 1 << 20 }), /Limit/);
+  assert.deepStrictEqual(m.decode(ok, { maxBytes: 1 << 20 }), m.decode(ok));
+  assert.deepStrictEqual(m.decodeMany(opt, {}), texts);
+  for (const maxBytes of [-1, 1.5, "1", NaN]) assert.throws(() => m.decode(ok, { maxBytes }), /maxBytes/);
+  assert.throws(() => m.decode(ok, 5), /opts/);
   console.log(`${name}: ok`);
 }

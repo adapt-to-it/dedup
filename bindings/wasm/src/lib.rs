@@ -32,6 +32,25 @@ fn encode_opts(opts: &JsValue) -> Result<EncodeOptions, JsValue> {
     Ok(EncodeOptions { entropy, optimal, ..Default::default() })
 }
 
+/// `maxBytes` of the decode options: `None` without options or without the field.
+fn decode_limit(opts: &JsValue) -> Result<Option<u64>, JsValue> {
+    if opts.is_undefined() || opts.is_null() {
+        return Ok(None);
+    }
+    if !opts.is_object() {
+        return Err(err("opts must be an object"));
+    }
+    let v = Reflect::get(opts, &JsValue::from_str("maxBytes"))?;
+    if v.is_undefined() {
+        return Ok(None);
+    }
+    let n = v.as_f64().ok_or_else(|| err("maxBytes must be a number"))?;
+    if !(n >= 0.0 && n <= 9007199254740991.0 && n.fract() == 0.0) {
+        return Err(err("maxBytes must be a non-negative safe integer"));
+    }
+    Ok(Some(n as u64))
+}
+
 /// Decimal text of a JavaScript BigInt.
 fn bigint_text(v: &JsValue) -> Result<String, JsValue> {
     let big = v.dyn_ref::<BigInt>().ok_or_else(|| err("expected a BigInt"))?;
@@ -197,11 +216,17 @@ fn to_js(v: &Value) -> Result<JsValue, JsValue> {
     })
 }
 
-fn decode_roots(bytes: &JsValue) -> Result<Vec<Value>, JsValue> {
+fn decode_roots(bytes: &JsValue, opts: &JsValue) -> Result<Vec<Value>, JsValue> {
+    let limit = decode_limit(opts)?;
     let arr = bytes
         .dyn_ref::<Uint8Array>()
         .ok_or_else(|| err("decode: expected a Uint8Array"))?;
-    dedup::decode(&arr.to_vec()).map_err(|e| err(&format!("{:?}", e)))
+    let raw = arr.to_vec();
+    match limit {
+        Some(max) => dedup::decode_with_limit(&raw, max),
+        None => dedup::decode(&raw),
+    }
+    .map_err(|e| err(&format!("{:?}", e)))
 }
 
 fn encode_roots(roots: &[Value], opts: &JsValue) -> Result<Uint8Array, JsValue> {
@@ -232,8 +257,8 @@ pub fn encode_many(array: JsValue, opts: JsValue) -> Result<Uint8Array, JsValue>
 
 /// Decode a message with a single root.
 #[wasm_bindgen(js_name = decode)]
-pub fn decode(bytes: JsValue) -> Result<JsValue, JsValue> {
-    let roots = decode_roots(&bytes)?;
+pub fn decode(bytes: JsValue, opts: JsValue) -> Result<JsValue, JsValue> {
+    let roots = decode_roots(&bytes, &opts)?;
     if roots.len() != 1 {
         return Err(err("decode: the message must have a single root"));
     }
@@ -242,8 +267,8 @@ pub fn decode(bytes: JsValue) -> Result<JsValue, JsValue> {
 
 /// Decode a message into an array of all its roots.
 #[wasm_bindgen(js_name = decodeMany)]
-pub fn decode_many(bytes: JsValue) -> Result<JsValue, JsValue> {
-    let roots = decode_roots(&bytes)?;
+pub fn decode_many(bytes: JsValue, opts: JsValue) -> Result<JsValue, JsValue> {
+    let roots = decode_roots(&bytes, &opts)?;
     let arr = Array::new();
     for r in &roots {
         arr.push(&to_js(r)?);

@@ -25,10 +25,19 @@ export interface EncodeOptions {
   optimal?: boolean;
 }
 
+export interface DecodeOptions {
+  /**
+   * For untrusted input. A few bytes of a compressed message can expand to gigabytes: with a
+   * budget the decoder throws an Error ("Limit") before the decoded data would take more than
+   * about maxBytes of memory. Default: no limit.
+   */
+  maxBytes?: number;
+}
+
 /** Browser only: loads the WebAssembly module. Must be awaited once before use. */
 export default function init(input?: RequestInfo | URL | Response | BufferSource | WebAssembly.Module): Promise<unknown>;
 
 export function encode(value: Value, opts?: EncodeOptions): Uint8Array;
 export function encodeMany(values: Value[], opts?: EncodeOptions): Uint8Array;
-export function decode(data: Uint8Array): Value;
-export function decodeMany(data: Uint8Array): Value[];
+export function decode(data: Uint8Array, opts?: DecodeOptions): Value;
+export function decodeMany(data: Uint8Array, opts?: DecodeOptions): Value[];

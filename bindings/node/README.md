@@ -19,3 +19,8 @@ dedup.decode(buf).users[1].name; // "Lin"
 | decimal | `{ mantissa: bigint, scale: number }` |
 
 For browsers and platforms without a prebuilt addon there is the `dedup-format-wasm` package, with the same API.
+
+Untrusted input: a few bytes of a valid message can expand to gigabytes. Pass a budget, for
+example `decode(bytes, { maxBytes: 64 * 2 ** 20 })` (also for `decodeMany`): the decoder throws an
+`Error` ("Limit") before the decoded data would take more than about that much memory. Without
+`maxBytes` there is no limit.

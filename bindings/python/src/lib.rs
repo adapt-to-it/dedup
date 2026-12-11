@@ -233,8 +233,9 @@ fn date_py<'py>(d: &Date, cx: &Ctx<'py>) -> PyResult<Bound<'py, PyAny>> {
     }
 }
 
-/// Read bytes from bytes, bytearray or memoryview and decode them into roots.
-fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
+/// Read bytes from bytes, bytearray or memoryview and decode them into roots, within
+/// `max_bytes` of decoded data when given (`dedup::decode_with_limit`).
+fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>, max_bytes: Option<u64>) -> PyResult<Vec<Value>> {
     let builtins = PyModule::import(py, "builtins")?;
     let mut accepted = false;
     for name in ["bytes", "bytearray", "memoryview"] {
@@ -249,7 +250,12 @@ fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<Vec<Value>> {
     // bytes(x) copies from any buffer; on bytes it returns the same object.
     let raw = builtins.getattr("bytes")?.call1((data,))?;
     let raw = raw.cast::<PyBytes>()?;
-    ::dedup::decode(raw.as_bytes()).map_err(|e| PyValueError::new_err(format!("{:?}", e)))
+    let bytes = raw.as_bytes();
+    let roots = match max_bytes {
+        Some(max) => ::dedup::decode_with_limit(bytes, max),
+        None => ::dedup::decode(bytes),
+    };
+    roots.map_err(|e| PyValueError::new_err(format!("{:?}", e)))
 }
 
 #[pyfunction]
@@ -282,8 +288,13 @@ fn encode_many<'py>(
 }
 
 #[pyfunction]
-fn decode<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
-    let roots = read_roots(py, data)?;
+#[pyo3(signature = (data, max_bytes=None))]
+fn decode<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    max_bytes: Option<u64>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let roots = read_roots(py, data, max_bytes)?;
     if roots.len() != 1 {
         return Err(PyValueError::new_err(format!(
             "expected 1 root, found {}",
@@ -295,8 +306,13 @@ fn decode<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound<'py,
 }
 
 #[pyfunction]
-fn decode_many<'py>(py: Python<'py>, data: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
-    let roots = read_roots(py, data)?;
+#[pyo3(signature = (data, max_bytes=None))]
+fn decode_many<'py>(
+    py: Python<'py>,
+    data: &Bound<'py, PyAny>,
+    max_bytes: Option<u64>,
+) -> PyResult<Bound<'py, PyList>> {
+    let roots = read_roots(py, data, max_bytes)?;
     let cx = Ctx::new(py)?;
     let items = roots
         .iter()
