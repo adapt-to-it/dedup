@@ -80,4 +80,22 @@ texts = [{"id": i, "t": "lorem ipsum dolor " * (i % 13) + str(i)} for i in range
 opt = dedup.encode_many(texts, optimal=True)
 assert dedup.decode_many(opt) == texts and len(opt) <= len(dedup.encode_many(texts))
 assert dedup.encode_many(texts, level4=False, optimal=True) == dedup.encode_many(texts, level4=False)
+# Memory budget for untrusted input: these 12 bytes are 52 million nulls (about 1.7 GB).
+bomb = bytes.fromhex("444455500180aeccfe180200")
+for f in (dedup.decode, dedup.decode_many):
+    try:
+        f(bomb, max_bytes=1 << 20)
+    except ValueError as e:
+        assert str(e) == "Limit", e
+    else:
+        raise AssertionError("the budget must stop the bomb")
+assert dedup.decode(ok, max_bytes=1 << 20) == dedup.decode(ok)
+assert dedup.decode_many(opt, max_bytes=None) == texts
+for bad_limit in (-1, "1"):
+    try:
+        dedup.decode(ok, max_bytes=bad_limit)
+    except (TypeError, OverflowError):
+        pass
+    else:
+        raise AssertionError("max_bytes must be a non-negative int")
 print("python: ok")

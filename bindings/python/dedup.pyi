@@ -28,8 +28,12 @@ def encode(obj: Value, level4: bool = True, optimal: bool = False) -> bytes:
 def encode_many(objs: Sequence[Value], level4: bool = True, optimal: bool = False) -> bytes:
     """Encode several roots in one message (the legend is shared)."""
 
-def decode(data: Buffer) -> Value:
-    """Decode a message with a single root. Raises ValueError if invalid."""
+def decode(data: Buffer, max_bytes: int | None = None) -> Value:
+    """Decode a message with a single root. Raises ValueError if invalid.
 
-def decode_many(data: Buffer) -> list[Value]:
-    """Decode all the roots of a message."""
+    max_bytes: for untrusted input. A few bytes of a compressed message can expand to
+    gigabytes; with a budget the decoder raises ValueError("Limit") before the decoded data
+    would take more than about max_bytes of memory. None (the default): no limit."""
+
+def decode_many(data: Buffer, max_bytes: int | None = None) -> list[Value]:
+    """Decode all the roots of a message. max_bytes: as in decode."""

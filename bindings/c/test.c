@@ -160,6 +160,23 @@ static void errors(void) {
     assert(dd_error_message(DD_ERR_STATE) != NULL && dd_error_message(12345) != NULL);
 }
 
+/* Memory budget for untrusted input: these 12 bytes are 52 million nulls (about 1.7 GB). */
+static void limit(void) {
+    const uint8_t bomb[] = {0x44, 0x44, 0x55, 0x50, 0x01, 0x80, 0xae, 0xcc, 0xfe, 0x18, 0x02, 0x00};
+    dd_reader *r = (dd_reader *)1;
+    assert(dd_reader_new_limit(bomb, sizeof bomb, 1 << 20, &r) == DD_ERR_LIMIT && r == NULL);
+    assert(dd_error_message(DD_ERR_LIMIT) != NULL);
+    dd_writer *w = dd_writer_new();
+    write_sample(w);
+    uint8_t *buf; size_t len;
+    OK(dd_writer_finish(w, 1, &buf, &len));
+    dd_writer_free(w);
+    OK(dd_reader_new_limit(buf, len, 1 << 20, &r));
+    dd_reader_free(r);
+    assert(dd_reader_new_limit(buf, len, 0, &r) == DD_ERR_LIMIT && r == NULL);
+    dd_buf_free(buf, len);
+}
+
 static void corrupted(void) {
     dd_writer *w = dd_writer_new();
     write_sample(w);
@@ -191,6 +208,7 @@ int main(void) {
     roundtrip(0);
     float_specials();
     errors();
+    limit();
     corrupted();
     puts("c: ok");
     return 0;

@@ -12,6 +12,7 @@ const DD_ERR_STATE: c_int = -2;
 const DD_ERR_UTF8: c_int = -3;
 const DD_ERR_DECODE: c_int = -4;
 const DD_ERR_INTERNAL: c_int = -5;
+const DD_ERR_LIMIT: c_int = -6;
 
 // ---- Utilities ----
 
@@ -40,6 +41,7 @@ pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
         DD_ERR_UTF8 => b"string or key is not UTF-8\0",
         DD_ERR_DECODE => b"invalid message\0",
         DD_ERR_INTERNAL => b"internal error\0",
+        DD_ERR_LIMIT => b"decoded data over the limit\0",
         _ => b"unknown error code\0",
     };
     msg.as_ptr() as *const c_char
@@ -408,6 +410,15 @@ pub struct DdReader {
 
 #[no_mangle]
 pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdReader) -> c_int {
+    reader_new(data, len, None, out)
+}
+
+#[no_mangle]
+pub extern "C" fn dd_reader_new_limit(data: *const u8, len: usize, max_bytes: u64, out: *mut *mut DdReader) -> c_int {
+    reader_new(data, len, Some(max_bytes), out)
+}
+
+fn reader_new(data: *const u8, len: usize, limit: Option<u64>, out: *mut *mut DdReader) -> c_int {
     guard(DD_ERR_INTERNAL, || {
         if out.is_null() {
             return DD_ERR_ARG;
@@ -418,8 +429,13 @@ pub extern "C" fn dd_reader_new(data: *const u8, len: usize, out: *mut *mut DdRe
             Some(b) => b,
             None => return DD_ERR_ARG,
         };
-        let roots = match dedup::decode(bytes) {
+        let roots = match limit {
+            Some(max) => dedup::decode_with_limit(bytes, max),
+            None => dedup::decode(bytes),
+        };
+        let roots = match roots {
             Ok(r) => r,
+            Err(dedup::Error::Limit) => return DD_ERR_LIMIT,
             Err(_) => return DD_ERR_DECODE,
         };
         let mut rd = DdReader { events: Vec::new(), blobs: Vec::new(), pos: 0 };

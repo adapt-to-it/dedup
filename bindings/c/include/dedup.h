@@ -28,7 +28,8 @@ enum {
     DD_ERR_STATE = -2,    /* event out of place: map value without a key, wrong end, open containers */
     DD_ERR_UTF8 = -3,     /* string or key is not UTF-8 */
     DD_ERR_DECODE = -4,   /* invalid message */
-    DD_ERR_INTERNAL = -5  /* internal error (panic caught) */
+    DD_ERR_INTERNAL = -5, /* internal error (panic caught) */
+    DD_ERR_LIMIT = -6     /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
 };
 
 /* Static text describing a code. Never NULL. */
@@ -105,6 +106,10 @@ typedef struct dd_reader dd_reader;
 
 /* Decode the whole message; the input bytes are no longer needed after the call. */
 int dd_reader_new(const uint8_t *data, size_t len, dd_reader **out);
+/* Like dd_reader_new, for untrusted input: a few bytes of a compressed message can expand to
+   gigabytes. Fails with DD_ERR_LIMIT before the decoded values would take more than about
+   max_bytes of memory (the reader's own events take about as much again). */
+int dd_reader_new_limit(const uint8_t *data, size_t len, uint64_t max_bytes, dd_reader **out);
 void dd_reader_free(dd_reader *r); /* accepts NULL */
 
 /* Next event: 1 = *ev filled, 0 = end of roots, < 0 = error. */
