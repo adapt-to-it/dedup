@@ -3,6 +3,8 @@
 #![no_main]
 use dedup::Error;
 use libfuzzer_sys::fuzz_target;
+#[path = "same.rs"]
+mod same;
 
 const LIMIT: u64 = 64 << 20;
 
@@ -15,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
         // the two paths read the same index: same answer, unless one ran out of budget (the reader
         // gives the legend and the block a budget each, `decode_block` one for both)
         if one != Err(Error::Limit) && other != Err(Error::Limit) {
-            assert_eq!(other, one);
+            assert!(same::same_result(&other, &one), "BlockReader {other:?}\ndecode_block {one:?}");
         }
         for i in 0..reader.len().min(64) {
             let _ = reader.block(i);
