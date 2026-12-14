@@ -15,7 +15,7 @@ fn l4_blocks() -> EncodeOptions {
 
 fn check(roots: &[Value]) {
     for o in [l4(), l4_blocks()] {
-        assert_eq!(decode(&encode(roots, &o)).unwrap(), roots, "{o:?}");
+        assert_eq!(decode(&encode(roots, &o).unwrap()).unwrap(), roots, "{o:?}");
     }
 }
 
@@ -154,7 +154,7 @@ fn corrupted_and_truncated_never_panic() {
             ])
         })
         .collect();
-    let b = encode(&roots, &l4());
+    let b = encode(&roots, &l4()).unwrap();
     assert_eq!(decode(&b).unwrap(), roots);
     for i in 0..b.len() {
         for x in [0xFFu8, 0x01] {

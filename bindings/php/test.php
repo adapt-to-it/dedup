@@ -67,15 +67,28 @@ $x = 1;
 $refs = [&$x, 2];
 check(dedup_encode($refs) === dedup_encode([1, 2]), 'references');
 
-$deep = [];
-for ($i = 0; $i < 100; $i++) {
-    $deep = [$deep];
+// Nesting: a value at depth 512 (roots at depth 0) round-trips both ways, one deeper is refused
+// by the encoder (no decoder would read it), with the C binding's message. (Beyond some 10^5
+// levels PHP itself overflows the stack freeing the array, so the deep case is 5000.)
+$nest = function (int $n, $inner) {
+    for ($i = 0; $i < $n; $i++) {
+        $inner = [$inner];
+    }
+    return $inner;
+};
+foreach ([true, false] as $l4) {
+    foreach ([$nest(512, 1), $nest(512, []), $nest(511, ['k' => 1])] as $v) {
+        check(dedup_decode(dedup_encode($v, $l4), true) === $v, 'depth 512');
+    }
+    foreach ([$nest(513, 1), $nest(512, [[]]), $nest(512, ['k' => 1]), $nest(5000, 1)] as $v) {
+        try {
+            dedup_encode($v, $l4);
+            check(false, 'depth 513');
+        } catch (RuntimeException $e) {
+            check($e->getMessage() === 'nesting deeper than 512 levels', 'depth 513');
+        }
+    }
 }
-check(dedup_decode(dedup_encode($deep)) === $deep, 'depth 100');
-for ($i = 0; $i < 500; $i++) {
-    $deep = [$deep];
-}
-check(throws(fn() => dedup_encode($deep), RuntimeException::class), 'depth 600');
 $loop = new stdClass();
 $loop->self = $loop;
 check(throws(fn() => dedup_encode($loop), RuntimeException::class), 'cycle');

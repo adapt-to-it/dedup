@@ -1,5 +1,9 @@
 //! WebAssembly binding: same API and same mapping as the napi binding (see bindings/js_cases.mjs).
 use dedup::{EncodeOptions, Value};
+use dedup::decode::MAX_DEPTH;
+
+/// The only encode error: a value inside more than MAX_DEPTH containers, which no decoder accepts.
+const TOO_DEEP: &str = "nesting deeper than 512 levels";
 use js_sys::{Array, BigInt, Map, Object, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
 
@@ -58,7 +62,12 @@ fn bigint_text(v: &JsValue) -> Result<String, JsValue> {
     Ok(String::from(text))
 }
 
-fn to_value(v: &JsValue) -> Result<Value, JsValue> {
+/// `depth` is the nesting of `v` (roots at 0): beyond `MAX_DEPTH` the value is refused before
+/// recursing further, so a deep input can neither overflow the stack nor give an unreadable message.
+fn to_value(v: &JsValue, depth: usize) -> Result<Value, JsValue> {
+    if depth > MAX_DEPTH {
+        return Err(err(TOO_DEEP));
+    }
     if v.is_undefined() || v.is_null() {
         return Ok(Value::Null);
     }
@@ -86,7 +95,7 @@ fn to_value(v: &JsValue) -> Result<Value, JsValue> {
         let arr = v.unchecked_ref::<Array>();
         let mut out = Vec::new();
         for i in 0..arr.length() {
-            out.push(to_value(&arr.get(i))?);
+            out.push(to_value(&arr.get(i), depth + 1)?);
         }
         return Ok(Value::List(out));
     }
@@ -106,7 +115,7 @@ fn to_value(v: &JsValue) -> Result<Value, JsValue> {
         let mut out = Vec::new();
         for (k, val) in pairs {
             let key = k.as_string().ok_or_else(|| err("Map key is not a string"))?;
-            out.push((key.into(), to_value(&val)?));
+            out.push((key.into(), to_value(&val, depth + 1)?));
         }
         return Ok(Value::Map(out));
     }
@@ -145,7 +154,7 @@ fn to_value(v: &JsValue) -> Result<Value, JsValue> {
         }
         let mut out = Vec::new();
         for (k, val) in &fields {
-            out.push((k.as_str().into(), to_value(val)?));
+            out.push((k.as_str().into(), to_value(val, depth + 1)?));
         }
         return Ok(Value::Map(out));
     }
@@ -230,14 +239,14 @@ fn decode_roots(bytes: &JsValue, opts: &JsValue) -> Result<Vec<Value>, JsValue> 
 }
 
 fn encode_roots(roots: &[Value], opts: &JsValue) -> Result<Uint8Array, JsValue> {
-    let bytes = dedup::encode(roots, &encode_opts(opts)?);
+    let bytes = dedup::encode(roots, &encode_opts(opts)?).map_err(|_| err(TOO_DEEP))?;
     Ok(Uint8Array::from(bytes.as_slice()))
 }
 
 /// Encode a value as a message with a single root.
 #[wasm_bindgen(js_name = encode)]
 pub fn encode(value: JsValue, opts: JsValue) -> Result<Uint8Array, JsValue> {
-    let v = to_value(&value)?;
+    let v = to_value(&value, 0)?;
     encode_roots(std::slice::from_ref(&v), &opts)
 }
 
@@ -250,7 +259,7 @@ pub fn encode_many(array: JsValue, opts: JsValue) -> Result<Uint8Array, JsValue>
     let arr = array.unchecked_ref::<Array>();
     let mut roots = Vec::new();
     for i in 0..arr.length() {
-        roots.push(to_value(&arr.get(i))?);
+        roots.push(to_value(&arr.get(i), 0)?);
     }
     encode_roots(&roots, &opts)
 }

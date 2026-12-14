@@ -98,4 +98,21 @@ for bad_limit in (-1, "1"):
         pass
     else:
         raise AssertionError("max_bytes must be a non-negative int")
+# Nesting: a value at depth 512 (roots at depth 0) round-trips, one deeper is refused, since
+# no decoder would read it back.
+def nest(n, inner):
+    for _ in range(n):
+        inner = [inner]
+    return inner
+for level4 in (True, False):
+    for v in (nest(512, 1), nest(512, [])):
+        assert dedup.decode(dedup.encode(v, level4=level4)) == v
+    deep = ((dedup.encode, nest(513, 1)), (dedup.encode, nest(100000, 1)), (dedup.encode_many, [1, {"k": nest(512, 1)}]))
+    for f, v in deep:  # 100000 levels: refused, no stack overflow
+        try:
+            f(v, level4=level4)
+        except ValueError as e:
+            assert str(e) == "nesting deeper than 512 levels", e
+        else:
+            raise AssertionError("encode must refuse nesting beyond 512")
 print("python: ok")

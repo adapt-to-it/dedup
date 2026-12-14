@@ -5,6 +5,7 @@ use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 
+use dedup::decode::MAX_DEPTH;
 use dedup::{Date, Decimal, EncodeOptions, Value};
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
@@ -16,6 +17,7 @@ const DD_ERR_DECODE: c_int = -4;
 const DD_ERR_INTERNAL: c_int = -5;
 const DD_ERR_LIMIT: c_int = -6;
 const DD_ERR_JSON: c_int = -7;
+const DD_ERR_DEPTH: c_int = -8;
 
 // ---- Utilities ----
 
@@ -46,6 +48,7 @@ pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
         DD_ERR_INTERNAL => b"internal error\0",
         DD_ERR_LIMIT => b"decoded data over the limit\0",
         DD_ERR_JSON => b"invalid JSON\0",
+        DD_ERR_DEPTH => b"nesting deeper than 512 levels\0",
         _ => b"unknown error code\0",
     };
     msg.as_ptr() as *const c_char
@@ -78,6 +81,9 @@ impl DdWriter {
 
     /// Insert a complete value into the open container, or among the roots.
     fn place(&mut self, v: Value) -> c_int {
+        if self.stack.len() > MAX_DEPTH {
+            return DD_ERR_DEPTH;
+        }
         match self.stack.last_mut() {
             None => self.roots.push(v),
             Some(Frame::List(items)) => items.push(v),
@@ -89,7 +95,12 @@ impl DdWriter {
         DD_OK
     }
 
+    /// Open a container; refused, as a value in `place`, beyond the decoder's nesting limit
+    /// (a value at depth > MAX_DEPTH, roots at depth 0), so the tree never grows deeper.
     fn open(&mut self, frame: Frame) -> c_int {
+        if self.stack.len() > MAX_DEPTH {
+            return DD_ERR_DEPTH;
+        }
         if !self.accepts() {
             return DD_ERR_STATE;
         }
@@ -290,22 +301,27 @@ pub extern "C" fn dd_writer_finish(
             return DD_ERR_STATE;
         }
         // SAFETY: see above.
-        unsafe { encode_into(&wr.roots, level4, out, out_len) };
+        let rc = unsafe { encode_into(&wr.roots, level4, out, out_len) };
         wr.roots.clear();
         wr.keys.clear();
-        DD_OK
+        rc
     })
 }
 
 /// Encode `roots` and hand the buffer over through `out` and `out_len` (freed with dd_buf_free).
+/// DD_ERR_DEPTH, and no buffer, beyond the nesting limit.
 ///
 /// # Safety
 /// `out` and `out_len` must be non-NULL and writable.
-unsafe fn encode_into(roots: &[Value], level4: c_int, out: *mut *mut u8, out_len: *mut usize) {
+unsafe fn encode_into(roots: &[Value], level4: c_int, out: *mut *mut u8, out_len: *mut usize) -> c_int {
     let opts = EncodeOptions { entropy: level4 != 0, optimal: level4 >= 2, ..Default::default() };
-    let buf = dedup::encode(roots, &opts).into_boxed_slice();
+    let buf = match dedup::encode(roots, &opts) {
+        Ok(buf) => buf.into_boxed_slice(),
+        Err(_) => return DD_ERR_DEPTH,
+    };
     *out_len = buf.len();
     *out = Box::into_raw(buf) as *mut u8;
+    DD_OK
 }
 
 #[no_mangle]
@@ -439,8 +455,7 @@ pub extern "C" fn dd_encode_json(
             Err(_) => return DD_ERR_JSON,
         };
         // SAFETY: see above.
-        unsafe { encode_into(&[root], level4, out, out_len) };
-        DD_OK
+        unsafe { encode_into(&[root], level4, out, out_len) }
     })
 }
 

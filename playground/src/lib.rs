@@ -51,7 +51,7 @@ pub fn parse(json: &[u8]) -> Result<Parsed, String> {
 /// Encodes the tree in format `id`.
 pub fn encode(tree: &Json, roots: &[Value], id: &str) -> Result<Vec<u8>, String> {
     if id == "dedup-l4" {
-        return Ok(dedup::encode(roots, &EncodeOptions { entropy: true, ..Default::default() }));
+        return dedup::encode(roots, &EncodeOptions { entropy: true, ..Default::default() }).map_err(|e| format!("{e:?}"));
     }
     let raw = || serde_json::to_vec(tree).map_err(|e| e.to_string());
     match id {
@@ -264,7 +264,7 @@ mod tests {
     fn dedup_l4_bytes_match_direct_encode() {
         for json in documents() {
             let p = parse(&json).unwrap();
-            let direct = dedup::encode(&p.roots, &EncodeOptions { entropy: true, ..Default::default() });
+            let direct = dedup::encode(&p.roots, &EncodeOptions { entropy: true, ..Default::default() }).unwrap();
             assert_eq!(encode(&p.tree, &p.roots, "dedup-l4").unwrap(), direct);
         }
     }

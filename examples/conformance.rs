@@ -357,7 +357,7 @@ fn main() {
     for (name, roots) in case_list() {
         let mut sets = vec![base(false), base(true)];
         // Where level 4 chooses the message without legend (§4.2), the columns are kept as well.
-        if encode(&roots, &base(true))[5] == F_PLAIN {
+        if encode(&roots, &base(true)).unwrap()[5] == F_PLAIN {
             sets.push(EncodeOptions { plain: false, ..base(true) });
         }
         if EXTRA.contains(&name) {
@@ -366,7 +366,7 @@ fn main() {
         let encs: Vec<Encoded> = sets
             .into_iter()
             .map(|opts| {
-                let bytes = encode(&roots, &opts);
+                let bytes = encode(&roots, &opts).unwrap();
                 check(name, &roots, &bytes);
                 Encoded { opts, bytes }
             })

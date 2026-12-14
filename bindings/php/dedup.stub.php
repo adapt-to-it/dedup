@@ -11,7 +11,8 @@
  * JsonSerializable is not called. References are followed.
  *
  * @throws TypeError        for a value with no deDUP type (a resource, a non-backed enum)
- * @throws RuntimeException for a string or key that is not UTF-8, or more than 512 nested containers
+ * @throws RuntimeException for a string or key that is not UTF-8, or a value inside more than 512
+ *                          containers ("nesting deeper than 512 levels"): no decoder would read it
  */
 function dedup_encode(mixed $value, bool $level4 = true, bool $optimal = false): string {}
 

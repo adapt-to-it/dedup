@@ -32,10 +32,12 @@ static zend_result dd_check(int rc)
 	return SUCCESS;
 }
 
+/* A container at `depth` (roots at 0): the format's limit is a value at depth > 512, the message
+   of the C binding's DD_ERR_DEPTH. Checked before recursing, so the C stack stays bounded. */
 static zend_result check_depth(unsigned depth)
 {
-	if (depth >= DEDUP_MAX_DEPTH) {
-		throw_runtime("nesting too deep");
+	if (depth > DEDUP_MAX_DEPTH) {
+		throw_runtime("nesting deeper than 512 levels");
 		return FAILURE;
 	}
 	return SUCCESS;

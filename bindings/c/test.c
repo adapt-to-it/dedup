@@ -215,6 +215,36 @@ static void json(void) {
     assert(dd_error_message(DD_ERR_JSON) != NULL);
 }
 
+/* Roots are at depth 0; a value at depth 512 is written and read back, one deeper is refused
+   at once (the decoder would reject it) and the writer stays usable. */
+static void depth(void) {
+    dd_writer *w = dd_writer_new();
+    uint8_t *buf; size_t len;
+    for (int scalar = 0; scalar < 2; scalar++) {
+        int lists = scalar ? 512 : 513; /* innermost: a null at depth 512, or an empty list there */
+        for (int i = 0; i < lists; i++) OK(dd_list_begin(w));
+        if (scalar) {
+            OK(dd_null(w));
+        } else {
+            assert(dd_list_begin(w) == DD_ERR_DEPTH);
+            assert(dd_map_begin(w) == DD_ERR_DEPTH);
+            assert(dd_int(w, 1) == DD_ERR_DEPTH);
+        }
+        for (int i = 0; i < lists; i++) OK(dd_list_end(w));
+        OK(dd_writer_finish(w, 1, &buf, &len));
+        dd_reader *r;
+        OK(dd_reader_new(buf, len, &r));
+        dd_event ev;
+        int n = 0;
+        while (dd_next(r, &ev) == 1) n++;
+        assert(n == 2 * lists + scalar);
+        dd_reader_free(r);
+        dd_buf_free(buf, len);
+    }
+    dd_writer_free(w);
+    assert(strcmp(dd_error_message(DD_ERR_DEPTH), "nesting deeper than 512 levels") == 0);
+}
+
 static void corrupted(void) {
     dd_writer *w = dd_writer_new();
     write_sample(w);
@@ -248,6 +278,7 @@ int main(void) {
     errors();
     limit();
     json();
+    depth();
     corrupted();
     puts("c: ok");
     return 0;

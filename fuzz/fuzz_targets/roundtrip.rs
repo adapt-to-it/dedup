@@ -63,7 +63,7 @@ fuzz_target!(|data: &[u8]| {
     let mut u = Unstructured::new(data);
     let Ok(opts) = options(&mut u) else { return };
     let Ok(roots) = items(&mut u, |u| value(u, 0)) else { return };
-    let bytes = dedup::encode(&roots, &opts);
+    let bytes = dedup::encode(&roots, &opts).unwrap_or_else(|e| panic!("encode failed: {e:?}\n{opts:?}"));
     let back = dedup::decode(&bytes).unwrap_or_else(|e| panic!("decode failed: {e:?}\n{opts:?}\n{roots:?}"));
     assert!(same_all(&roots, &back), "roundtrip differs\n{opts:?}\n{roots:?}\n{back:?}");
     // the budget's accounting must not change what is decoded

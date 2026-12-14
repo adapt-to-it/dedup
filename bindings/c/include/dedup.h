@@ -30,7 +30,8 @@ enum {
     DD_ERR_DECODE = -4,   /* invalid message */
     DD_ERR_INTERNAL = -5, /* internal error (panic caught) */
     DD_ERR_LIMIT = -6,    /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
-    DD_ERR_JSON = -7      /* invalid JSON (dd_encode_json) */
+    DD_ERR_JSON = -7,     /* invalid JSON (dd_encode_json) */
+    DD_ERR_DEPTH = -8     /* a value inside more than 512 containers: no decoder would accept it */
 };
 
 /* Static text describing a code. Never NULL. */
@@ -56,6 +57,8 @@ int dd_time(dd_writer *w, uint64_t micros);           /* microseconds since midn
 /* Decimal mantissa · 10^-scale; the i128 mantissa in two's complement: (hi << 64) | lo. */
 int dd_decimal(dd_writer *w, int64_t hi, uint64_t lo, uint32_t scale);
 
+/* A value, container or not, inside more than 512 open containers is refused with DD_ERR_DEPTH
+   and the writer is unchanged: the decoder accepts no deeper nesting. */
 int dd_list_begin(dd_writer *w);
 int dd_list_end(dd_writer *w);
 int dd_map_begin(dd_writer *w);

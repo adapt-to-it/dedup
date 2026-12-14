@@ -324,7 +324,7 @@ Whoever unpacks rewrites every string as a tag `4x` in minimal form (direct leng
 
 **Encoder choices with level 4 (not normative).** With level 4 the encoder uses neither value references nor tokens: the columns and the LZ with shared history find the same repetitions, and references would break them up. The format does not change: a decoder also accepts messages with references and tokens together with level 4.
 
-**Decoder limits.** A decoder rejects a block in which the sum of the original lengths of the streams exceeds 2²⁸ bytes, and nesting beyond 512 levels (`list`, `map`, objects with shape). It also rejects a mode-3 sub-stream (literals, lengths, codes) longer than the stream that contains it. A conforming encoder splits at root boundaries the blocks that would exceed the limit; a single root beyond the limit cannot be encoded at level 4. A derived string yields at most 255 bytes more than it takes from the streams, because a recent value is at most 255 bytes long.
+**Decoder limits.** A decoder rejects a block in which the sum of the original lengths of the streams exceeds 2²⁸ bytes, and nesting beyond 512 levels (`list`, `map`, objects with shape). It also rejects a mode-3 sub-stream (literals, lengths, codes) longer than the stream that contains it. Nesting counts from the roots, at depth 0: a value at depth greater than 512 is rejected with or without level 4, and a conforming encoder refuses to write one. A conforming encoder splits at root boundaries the blocks that would exceed the limit; a single root beyond the limit cannot be encoded at level 4. A derived string yields at most 255 bytes more than it takes from the streams, because a recent value is at most 255 bytes long.
 
 **Packed format.**
 

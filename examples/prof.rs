@@ -86,7 +86,7 @@ fn main() {
     let (mut enc, mut dec, mut bytes) = (Vec::new(), Vec::new(), Vec::new());
     for _ in 0..reps {
         let t = Instant::now();
-        bytes = encode(&roots, &o);
+        bytes = encode(&roots, &o).unwrap();
         enc.push(t.elapsed().as_secs_f64() * 1e3);
         let t = Instant::now();
         let back = decode(&bytes).expect("decode");

@@ -1,5 +1,9 @@
 //! napi binding (Node.js): same API and same mapping as the WebAssembly binding (see bindings/js_cases.mjs).
 use dedup::{Date, Decimal, EncodeOptions, Value};
+use dedup::decode::MAX_DEPTH;
+
+/// The only encode error: a value inside more than MAX_DEPTH containers, which no decoder accepts.
+const TOO_DEEP: &str = "nesting deeper than 512 levels";
 use napi::{Env, Error, JsBigInt, JsBoolean, JsBuffer, JsFunction, JsNumber, JsObject, JsUnknown, NapiRaw, NapiValue, Result, ValueType};
 use napi_derive::napi;
 
@@ -59,7 +63,12 @@ fn is_map(env: &Env, obj: &JsObject) -> Result<bool> {
     obj.instanceof(ctor)
 }
 
-fn to_value(env: &Env, v: JsUnknown) -> Result<Value> {
+/// `depth` is the nesting of `v` (roots at 0): beyond `MAX_DEPTH` the value is refused before
+/// recursing further, so a deep input can neither overflow the stack nor give an unreadable message.
+fn to_value(env: &Env, v: JsUnknown, depth: usize) -> Result<Value> {
+    if depth > MAX_DEPTH {
+        return Err(bad(TOO_DEEP));
+    }
     Ok(match v.get_type()? {
         ValueType::Undefined | ValueType::Null => Value::Null,
         ValueType::Boolean => Value::Bool(v.coerce_to_bool()?.get_value()?),
@@ -82,12 +91,12 @@ fn to_value(env: &Env, v: JsUnknown) -> Result<Value> {
             }
             Value::Int(i)
         }
-        ValueType::Object => return object_to_value(env, v),
+        ValueType::Object => return object_to_value(env, v, depth),
         _ => return Err(bad("unsupported type: functions and symbols")),
     })
 }
 
-fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
+fn object_to_value(env: &Env, v: JsUnknown, depth: usize) -> Result<Value> {
     if v.is_date()? {
         let ms = v.coerce_to_number()?.get_double()?;
         if ms.is_nan() {
@@ -107,7 +116,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
         let len = obj.get_array_length()?;
         let mut out = Vec::with_capacity(len as usize);
         for i in 0..len {
-            out.push(to_value(env, obj.get_element::<JsUnknown>(i)?)?);
+            out.push(to_value(env, obj.get_element::<JsUnknown>(i)?, depth + 1)?);
         }
         return Ok(Value::List(out));
     }
@@ -129,7 +138,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
                 return Err(bad("Map key is not a string"));
             }
             let key = key.coerce_to_string()?.into_utf8()?.into_owned()?;
-            let val = to_value(env, pair.get_element::<JsUnknown>(1)?)?;
+            let val = to_value(env, pair.get_element::<JsUnknown>(1)?, depth + 1)?;
             out.push((key.into(), val));
         }
         return Ok(Value::Map(out));
@@ -182,7 +191,7 @@ fn object_to_value(env: &Env, v: JsUnknown) -> Result<Value> {
     }
     let mut out = Vec::with_capacity(fields.len());
     for (k, val) in fields {
-        out.push((k.into(), to_value(env, val)?));
+        out.push((k.into(), to_value(env, val, depth + 1)?));
     }
     Ok(Value::Map(out))
 }
@@ -268,14 +277,14 @@ fn decode_roots(data: JsUnknown, opts: JsUnknown) -> Result<Vec<Value>> {
 }
 
 fn encode_roots(env: &Env, roots: &[Value], opts: JsUnknown) -> Result<JsBuffer> {
-    let bytes = dedup::encode(roots, &encode_opts(opts)?);
+    let bytes = dedup::encode(roots, &encode_opts(opts)?).map_err(|_| bad(TOO_DEEP))?;
     Ok(env.create_buffer_with_data(bytes)?.into_raw())
 }
 
 /// Encode a value as a message with a single root.
 #[napi(js_name = "encode")]
 pub fn encode(env: Env, value: JsUnknown, opts: JsUnknown) -> Result<JsBuffer> {
-    let v = to_value(&env, value)?;
+    let v = to_value(&env, value, 0)?;
     encode_roots(&env, std::slice::from_ref(&v), opts)
 }
 
@@ -289,7 +298,7 @@ pub fn encode_many(env: Env, array: JsUnknown, opts: JsUnknown) -> Result<JsBuff
     let len = arr.get_array_length()?;
     let mut roots = Vec::with_capacity(len as usize);
     for i in 0..len {
-        roots.push(to_value(&env, arr.get_element::<JsUnknown>(i)?)?);
+        roots.push(to_value(&env, arr.get_element::<JsUnknown>(i)?, 0)?);
     }
     encode_roots(&env, &roots, opts)
 }

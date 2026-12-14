@@ -66,6 +66,9 @@ pub enum Error {
     BadBlock,
     /// The decoded data would exceed the budget given to `decode_with_limit`.
     Limit,
+    /// `encode`: a value lies inside more than `decode::MAX_DEPTH` containers, which no decoder
+    /// accepts (SPEC §7.1).
+    Depth,
 }
 
 pub const MAGIC: [u8; 4] = *b"DDUP";

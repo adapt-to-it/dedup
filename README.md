@@ -204,6 +204,9 @@ coding, where context-modelling coders do better.
   `Error::Limit` before passing a memory budget; `decode` has none (SPEC §14). In the bindings:
   `max_bytes=` in Python, `{ maxBytes }` in Node and WebAssembly, `dd_reader_new_limit` in C,
   `$max_bytes` in PHP.
+- **Nesting.** The decoder accepts values down to depth 512 (roots at depth 0), and `encode`
+  refuses anything deeper rather than write a message nobody can read: `Error::Depth` in Rust,
+  `DD_ERR_DEPTH` in C, `nesting deeper than 512 levels` in the other bindings.
   The decoder is fuzzed (RELEASING.md).
 - **Canonical encoding** is not defined yet: two conforming encoders may produce different
   bytes for the same data.

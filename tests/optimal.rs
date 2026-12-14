@@ -10,7 +10,7 @@ fn long_runs_roundtrip() {
     for seed in [2, 3] {
         let roots = long_runs(seed);
         let opts = EncodeOptions { entropy: true, optimal: true, ..Default::default() };
-        assert_eq!(decode(&encode(&roots, &opts)).expect("decode"), roots, "seed {seed}");
+        assert_eq!(decode(&encode(&roots, &opts).unwrap()).expect("decode"), roots, "seed {seed}");
     }
 }
 
@@ -43,8 +43,8 @@ fn not_larger_than_level4_on_numbered_ids() {
             Value::Map(vec![("employee_id".into(), Value::Int(i)), ("tasks".into(), Value::List(tasks))])
         })
         .collect();
-    let l4 = encode(&roots, &EncodeOptions { entropy: true, ..Default::default() });
-    let max = encode(&roots, &EncodeOptions { entropy: true, optimal: true, ..Default::default() });
+    let l4 = encode(&roots, &EncodeOptions { entropy: true, ..Default::default() }).unwrap();
+    let max = encode(&roots, &EncodeOptions { entropy: true, optimal: true, ..Default::default() }).unwrap();
     assert_eq!(decode(&max).expect("decode"), roots);
     assert!(max.len() <= l4.len(), "max {} > level 4 {}", max.len(), l4.len());
 }

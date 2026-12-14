@@ -68,8 +68,8 @@ fn main() {
     let doc: Json = serde_json::from_slice(&pretty).unwrap();
     let compact = serde_json::to_vec(&doc).unwrap();
     let root = [to_dedup(&doc)];
-    let base = encode(&root, &EncodeOptions::default());
-    let l4 = encode(&root, &EncodeOptions { entropy: true, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    let base = encode(&root, &EncodeOptions::default()).unwrap();
+    let l4 = encode(&root, &EncodeOptions { entropy: true, value_refs: false, tokens: false, ..EncodeOptions::default() }).unwrap();
     for (b, name) in [(&base, "base"), (&l4, "L4")] {
         assert!(dedup::decode(b).unwrap() == root, "roundtrip {name}");
     }

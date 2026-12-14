@@ -111,7 +111,7 @@ fn decode_and_encode() {
                 "{name} {opts:?}: decode differs from the roots"
             );
 
-            assert_eq!(hex(&encode(&roots, &opts)), hex_s, "{name} {opts:?}: encode differs");
+            assert_eq!(hex(&encode(&roots, &opts).unwrap()), hex_s, "{name} {opts:?}: encode differs");
         }
     }
 }
