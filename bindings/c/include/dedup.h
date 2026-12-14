@@ -117,7 +117,7 @@ typedef struct dd_reader dd_reader;
 int dd_reader_new(const uint8_t *data, size_t len, dd_reader **out);
 /* Like dd_reader_new, for untrusted input: a few bytes of a compressed message can expand to
    gigabytes. Fails with DD_ERR_LIMIT before the decoded values would take more than about
-   max_bytes of memory (the reader's own events take about as much again). */
+   max_bytes of memory; the reader adds only a small stack for the open containers. */
 int dd_reader_new_limit(const uint8_t *data, size_t len, uint64_t max_bytes, dd_reader **out);
 void dd_reader_free(dd_reader *r); /* accepts NULL */
 

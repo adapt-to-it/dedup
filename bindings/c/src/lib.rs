@@ -454,12 +454,9 @@ fn plain(ty: DdEventType) -> DdEvent {
     DdEvent { ty, i: 0, u: 0, f: 0.0, n: 0, data: ptr::null(), len: 0 }
 }
 
-/// Event with bytes copied into `blobs`, which stay put in memory as long as the reader lives.
-fn blob_event(ty: DdEventType, bytes: &[u8], blobs: &mut Vec<Box<[u8]>>) -> DdEvent {
-    let blob: Box<[u8]> = bytes.into();
-    let ev = DdEvent { data: blob.as_ptr(), len: blob.len(), ..plain(ty) };
-    blobs.push(blob);
-    ev
+/// Event with bytes owned by the reader's values, which stay put until dd_reader_free.
+fn bytes_event(ty: DdEventType, b: &[u8]) -> DdEvent {
+    DdEvent { data: b.as_ptr(), len: b.len(), ..plain(ty) }
 }
 
 fn date_event(d: Date) -> DdEvent {
@@ -475,44 +472,86 @@ fn date_event(d: Date) -> DdEvent {
     }
 }
 
-/// Flatten a value in pre-order.
-fn flatten(v: &Value, out: &mut Vec<DdEvent>, blobs: &mut Vec<Box<[u8]>>) {
-    match v {
-        Value::Null => out.push(plain(DdEventType::Null)),
-        Value::Bool(b) => out.push(DdEvent { i: *b as i64, ..plain(DdEventType::Bool) }),
-        Value::Int(i) => out.push(DdEvent { i: *i, ..plain(DdEventType::Int) }),
-        Value::Float(f) => out.push(DdEvent { f: *f, ..plain(DdEventType::Float) }),
-        Value::Str(s) => out.push(blob_event(DdEventType::Str, s.as_bytes(), blobs)),
-        Value::Bytes(b) => out.push(blob_event(DdEventType::Bytes, b, blobs)),
-        Value::List(items) => {
-            out.push(DdEvent { len: items.len(), ..plain(DdEventType::ListBegin) });
-            for item in items {
-                flatten(item, out, blobs);
-            }
-            out.push(plain(DdEventType::ListEnd));
-        }
-        Value::Map(pairs) => {
-            out.push(DdEvent { len: pairs.len(), ..plain(DdEventType::MapBegin) });
-            for (k, item) in pairs {
-                out.push(blob_event(DdEventType::Key, k.as_bytes(), blobs));
-                flatten(item, out, blobs);
-            }
-            out.push(plain(DdEventType::MapEnd));
-        }
-        Value::Date(d) => out.push(date_event(*d)),
-        Value::Decimal(d) => out.push(DdEvent {
-            i: (d.mantissa >> 64) as i64,
-            u: d.mantissa as u64,
-            n: d.scale as i32,
-            ..plain(DdEventType::Decimal)
-        }),
-    }
+/// An open container of the reader and the index of its next item. The pointers are into the
+/// reader's `roots`, which nothing modifies while the reader lives.
+enum Open {
+    List { items: *const Value, len: usize, next: usize },
+    /// `value_due`: the key of pair `next` has been returned, its value comes next.
+    Map { pairs: *const (dedup::Key, Value), len: usize, next: usize, value_due: bool },
 }
 
+/// Walks the decoded values in pre-order, one event per call: no copy of the values.
 pub struct DdReader {
-    events: Vec<DdEvent>,
-    blobs: Vec<Box<[u8]>>,
-    pos: usize,
+    roots: Vec<Value>,
+    next_root: usize,
+    open: Vec<Open>,
+}
+
+impl DdReader {
+    /// The event that starts `v`; a list or a map is opened.
+    fn enter(&mut self, v: &Value) -> DdEvent {
+        match v {
+            Value::Null => plain(DdEventType::Null),
+            Value::Bool(b) => DdEvent { i: *b as i64, ..plain(DdEventType::Bool) },
+            Value::Int(i) => DdEvent { i: *i, ..plain(DdEventType::Int) },
+            Value::Float(f) => DdEvent { f: *f, ..plain(DdEventType::Float) },
+            Value::Str(s) => bytes_event(DdEventType::Str, s.as_bytes()),
+            Value::Bytes(b) => bytes_event(DdEventType::Bytes, b),
+            Value::List(items) => {
+                self.open.push(Open::List { items: items.as_ptr(), len: items.len(), next: 0 });
+                DdEvent { len: items.len(), ..plain(DdEventType::ListBegin) }
+            }
+            Value::Map(pairs) => {
+                self.open.push(Open::Map { pairs: pairs.as_ptr(), len: pairs.len(), next: 0, value_due: false });
+                DdEvent { len: pairs.len(), ..plain(DdEventType::MapBegin) }
+            }
+            Value::Date(d) => date_event(*d),
+            Value::Decimal(d) => DdEvent {
+                i: (d.mantissa >> 64) as i64,
+                u: d.mantissa as u64,
+                n: d.scale as i32,
+                ..plain(DdEventType::Decimal)
+            },
+        }
+    }
+
+    /// The next event, `None` after the last root.
+    fn next_event(&mut self) -> Option<DdEvent> {
+        let v: *const Value = match self.open.last_mut() {
+            None => {
+                let v = self.roots.get(self.next_root)?;
+                self.next_root += 1;
+                v
+            }
+            Some(Open::List { items, len, next }) => {
+                if *next == *len {
+                    self.open.pop();
+                    return Some(plain(DdEventType::ListEnd));
+                }
+                *next += 1;
+                // SAFETY: next - 1 < len, the length of the list `items` points to.
+                unsafe { items.add(*next - 1) }
+            }
+            Some(Open::Map { pairs, len, next, value_due }) => {
+                if *value_due {
+                    *value_due = false;
+                    *next += 1;
+                    // SAFETY: next - 1 < len, the length of the map `pairs` points to.
+                    unsafe { &(*pairs.add(*next - 1)).1 }
+                } else if *next == *len {
+                    self.open.pop();
+                    return Some(plain(DdEventType::MapEnd));
+                } else {
+                    *value_due = true;
+                    // SAFETY: next < len.
+                    let key = unsafe { &(*pairs.add(*next)).0 };
+                    return Some(bytes_event(DdEventType::Key, key.as_bytes()));
+                }
+            }
+        };
+        // SAFETY: v points into self.roots, which stay unchanged while the reader lives.
+        Some(self.enter(unsafe { &*v }))
+    }
 }
 
 #[no_mangle]
@@ -545,10 +584,7 @@ fn reader_new(data: *const u8, len: usize, limit: Option<u64>, out: *mut *mut Dd
             Err(dedup::Error::Limit) => return DD_ERR_LIMIT,
             Err(_) => return DD_ERR_DECODE,
         };
-        let mut rd = DdReader { events: Vec::new(), blobs: Vec::new(), pos: 0 };
-        for root in &roots {
-            flatten(root, &mut rd.events, &mut rd.blobs);
-        }
+        let rd = DdReader { roots, next_root: 0, open: Vec::new() };
         // SAFETY: out is not NULL.
         unsafe { *out = Box::into_raw(Box::new(rd)) };
         DD_OK
@@ -573,11 +609,10 @@ pub extern "C" fn dd_next(r: *mut DdReader, ev: *mut DdEvent) -> c_int {
         }
         // SAFETY: r comes from dd_reader_new and has not been freed.
         let rd = unsafe { &mut *r };
-        match rd.events.get(rd.pos).copied() {
+        match rd.next_event() {
             Some(e) => {
                 // SAFETY: ev is not NULL.
                 unsafe { *ev = e };
-                rd.pos += 1;
                 1
             }
             None => 0,
