@@ -6,10 +6,11 @@
  *
  * null, bool, int, float and string map to the same deDUP types; strings must be UTF-8.
  * An array that is a list (array_is_list) becomes a list, any other array a map whose
- * integer keys are written in decimal. An object becomes a map of its public properties.
- * References are followed.
+ * integer keys are written in decimal. Objects follow json_encode: a backed enum is its
+ * value, any other object the map of its public properties (an ArrayObject its storage);
+ * JsonSerializable is not called. References are followed.
  *
- * @throws TypeError        for a value with no deDUP type (a resource)
+ * @throws TypeError        for a value with no deDUP type (a resource, a non-backed enum)
  * @throws RuntimeException for a string or key that is not UTF-8, or more than 512 nested containers
  */
 function dedup_encode(mixed $value, bool $level4 = true, bool $optimal = false): string {}
@@ -23,7 +24,8 @@ function dedup_encode(mixed $value, bool $level4 = true, bool $optimal = false):
  *
  * @throws ValueError       for a negative $max_bytes
  * @throws RuntimeException for an invalid message, data over $max_bytes, a message with zero or
- *                          several values, or a type with no PHP mapping yet (timestamp, day,
- *                          time, decimal)
+ *                          several values, a type with no PHP mapping yet (timestamp, day,
+ *                          time, decimal), or without $assoc a key starting with "\0" (as
+ *                          json_decode, such a name cannot be a property)
  */
 function dedup_decode(string $data, bool $assoc = false, ?int $max_bytes = null): mixed {}

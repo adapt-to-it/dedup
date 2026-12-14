@@ -8,8 +8,9 @@ case "$(uname -s)" in
   Darwin) shared="-bundle -undefined dynamic_lookup"; libs="-liconv" ;;
   *) shared="-shared"; libs="-lpthread -ldl -lm" ;;
 esac
-# PHP's headers as system headers: the warnings that count are the ones in dedup.c.
-cc -std=gnu11 -Wall -Wextra -Werror -O2 -fPIC $shared \
+# PHP's headers as system headers: the warnings that count are the ones in dedup.c (the
+# PHP_*_FUNCTION macros declare parameters a module may leave unused).
+cc -std=gnu11 -Wall -Wextra -Wno-unused-parameter -Werror -O2 -fPIC $shared -DCOMPILE_DL_DEDUP -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 \
   $(php-config --includes | sed 's/-I/-isystem /g') -I bindings/c/include \
   bindings/php/dedup.c target/release/libdedup_c.a $libs -o target/phpext/dedup.so
 php -n -d extension="$PWD/target/phpext/dedup.so" bindings/php/test.php

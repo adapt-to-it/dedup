@@ -1,11 +1,18 @@
 /*
  * deDUP PHP extension: dedup_encode and dedup_decode on top of the C event API (dedup.h).
- * Signatures and behaviour: dedup.stub.php. Built by test.sh, without phpize.
+ * Signatures and behaviour: dedup.stub.php. Built by config.m4 (phpize) or by test.sh.
  */
+#ifdef HAVE_CONFIG_H
+# include "config.h"
+#endif
 #include "php.h"
+#include "ext/standard/info.h"
+#include "zend_enum.h"
 #include "zend_exceptions.h"
 #include "ext/spl/spl_exceptions.h"
 #include "dedup.h"
+
+#define PHP_DEDUP_VERSION "0.3.0"
 
 /* Containers nested deeper than this are refused (encode and decode). */
 #define DEDUP_MAX_DEPTH 512
@@ -37,6 +44,7 @@ static zend_result check_depth(unsigned depth)
 /* ---- Encode ---- */
 
 static zend_result enc_zval(dd_writer *w, zval *v, unsigned depth);
+static zend_result enc_object(dd_writer *w, zval *v, unsigned depth);
 
 /* Writes the pairs of a table as a map. Object tables skip mangled (protected/private)
    names and IS_UNDEF slots. */
@@ -95,6 +103,32 @@ static zend_result enc_array(dd_writer *w, HashTable *ht, unsigned depth)
 	return dd_check(dd_list_end(w));
 }
 
+/* An object as json_encode sees it: a backed enum is its value, any other object the map of its
+   public properties (get_properties_for, so ArrayObject gives its storage). */
+static zend_result enc_object(dd_writer *w, zval *v, unsigned depth)
+{
+	zend_class_entry *ce = Z_OBJCE_P(v);
+	HashTable *props;
+	zend_result rc;
+
+	if (ce->ce_flags & ZEND_ACC_ENUM) {
+		if (ce->enum_backing_type == IS_UNDEF) {
+			zend_type_error("dedup_encode(): non-backed enum %s cannot be encoded", ZSTR_VAL(ce->name));
+			return FAILURE;
+		}
+		return enc_zval(w, zend_enum_fetch_case_value(Z_OBJ_P(v)), depth);
+	}
+	/* May initialise a lazy object (PHP 8.4), which runs user code that can throw. */
+	props = zend_get_properties_for(v, ZEND_PROP_PURPOSE_JSON);
+	if (EG(exception)) {
+		rc = FAILURE;
+	} else {
+		rc = enc_map(w, props ? props : (HashTable *) &zend_empty_array, true, depth);
+	}
+	zend_release_properties(props);
+	return rc;
+}
+
 static zend_result enc_zval(dd_writer *w, zval *v, unsigned depth)
 {
 	ZVAL_DEREF(v);
@@ -114,7 +148,7 @@ static zend_result enc_zval(dd_writer *w, zval *v, unsigned depth)
 	case IS_ARRAY:
 		return enc_array(w, Z_ARRVAL_P(v), depth);
 	case IS_OBJECT:
-		return enc_map(w, Z_OBJPROP_P(v), true, depth);
+		return enc_object(w, v, depth);
 	default:
 		zend_type_error("dedup_encode(): cannot encode a value of type %s", zend_zval_type_name(v));
 		return FAILURE;
@@ -161,6 +195,22 @@ PHP_FUNCTION(dedup_encode)
 
 /* ---- Decode ---- */
 
+/* Slots of the key cache: a power of two. */
+#define KEY_CACHE 256
+
+typedef struct {
+	dd_reader *r;
+	bool assoc;
+	/* Map keys by the address of their bytes in the reader, where a key repeated in the message
+	   is a single allocation: a repeated key becomes one shared zend_string, hashed once.
+	   Two live keys at the same address and length have the same bytes, so a hit is always
+	   right; a collision only replaces the slot. Each slot holds one reference. */
+	struct {
+		const uint8_t *data;
+		zend_string *str;
+	} keys[KEY_CACHE];
+} dec_ctx;
+
 /* Copies the bytes of the current event before the next dd_next call. */
 static zend_string *ev_string(const dd_event *ev)
 {
@@ -170,15 +220,32 @@ static zend_string *ev_string(const dd_event *ev)
 	return zend_string_init((const char *) ev->data, ev->len, 0);
 }
 
-/* Container size hint from ev->len, capped to the largest PHP table. */
+/* The key of the current event, borrowed from the cache: valid until the slot is replaced,
+   which decoding a nested map can do. */
+static zend_string *ev_key(dec_ctx *c, const dd_event *ev)
+{
+	uintptr_t a = (uintptr_t) ev->data;
+	unsigned i = (unsigned) ((a >> 3) ^ (a >> 11)) & (KEY_CACHE - 1);
+
+	if (c->keys[i].str == NULL || c->keys[i].data != ev->data || ZSTR_LEN(c->keys[i].str) != ev->len) {
+		if (c->keys[i].str != NULL) {
+			zend_string_release(c->keys[i].str);
+		}
+		c->keys[i].data = ev->data;
+		c->keys[i].str = ev_string(ev);
+	}
+	return c->keys[i].str;
+}
+
+/* Container size hint from ev->len (the exact count), capped to the largest PHP table. */
 static uint32_t ev_count(const dd_event *ev)
 {
 	return ev->len > HT_MAX_SIZE ? HT_MAX_SIZE : (uint32_t) ev->len;
 }
 
-static zend_result dec_next(dd_reader *r, dd_event *ev)
+static zend_result dec_next(dec_ctx *c, dd_event *ev)
 {
-	int rc = dd_next(r, ev);
+	int rc = dd_next(c->r, ev);
 	if (rc == 0) {
 		throw_runtime(dd_error_message(DD_ERR_DECODE));
 		return FAILURE;
@@ -186,90 +253,120 @@ static zend_result dec_next(dd_reader *r, dd_event *ev)
 	return dd_check(rc);
 }
 
+/* For an empty container: the next event must be its end. */
+static zend_result dec_end(dec_ctx *c, dd_event *ev, dd_event_type end)
+{
+	if (dec_next(c, ev) == FAILURE) {
+		return FAILURE;
+	}
+	if (ev->type != end) {
+		throw_runtime(dd_error_message(DD_ERR_STATE));
+		return FAILURE;
+	}
+	return SUCCESS;
+}
+
 /*
  * Builds the value that starts with the event *ev. On success *ev is the last event of the
  * value (the caller advances from there). On failure nothing is left to free and *out is
  * not set.
  */
-static zend_result dec_value(dd_reader *r, dd_event *ev, bool assoc, unsigned depth, zval *out);
+static zend_result dec_value(dec_ctx *c, dd_event *ev, unsigned depth, zval *out);
 
-static zend_result dec_list(dd_reader *r, dd_event *ev, bool assoc, unsigned depth, zval *out)
+static zend_result dec_list(dec_ctx *c, dd_event *ev, unsigned depth, zval *out)
 {
 	zval elem;
+	HashTable *ht;
 
 	if (check_depth(depth) == FAILURE) {
 		return FAILURE;
 	}
-	array_init_size(out, ev_count(ev));
-	zend_hash_real_init_packed(Z_ARRVAL_P(out));
-	for (;;) {
-		if (dec_next(r, ev) == FAILURE) {
-			zval_ptr_dtor(out);
+	if (ev->len == 0) {
+		if (dec_end(c, ev, DD_EV_LIST_END) == FAILURE) {
 			return FAILURE;
+		}
+		ZVAL_EMPTY_ARRAY(out);
+		return SUCCESS;
+	}
+	ht = zend_new_array(ev_count(ev));
+	zend_hash_real_init_packed(ht);
+	for (;;) {
+		if (dec_next(c, ev) == FAILURE) {
+			break;
 		}
 		if (ev->type == DD_EV_LIST_END) {
+			ZVAL_ARR(out, ht);
 			return SUCCESS;
 		}
-		if (dec_value(r, ev, assoc, depth + 1, &elem) == FAILURE) {
-			zval_ptr_dtor(out);
-			return FAILURE;
+		if (dec_value(c, ev, depth + 1, &elem) == FAILURE) {
+			break;
 		}
-		if (zend_hash_next_index_insert(Z_ARRVAL_P(out), &elem) == NULL) {
-			zval_ptr_dtor(&elem);
-			zval_ptr_dtor(out);
-			throw_runtime(dd_error_message(DD_ERR_INTERNAL));
-			return FAILURE;
-		}
+		zend_hash_next_index_insert_new(ht, &elem);
 	}
+	zend_array_destroy(ht);
+	return FAILURE;
 }
 
-static zend_result dec_map(dd_reader *r, dd_event *ev, bool assoc, unsigned depth, zval *out)
+/* A map: an array with assoc, else a stdClass whose property table is built the same way. */
+static zend_result dec_map(dec_ctx *c, dd_event *ev, unsigned depth, zval *out)
 {
 	zval val;
 	zend_string *key;
-	zend_result rc;
+	HashTable *ht;
 
 	if (check_depth(depth) == FAILURE) {
 		return FAILURE;
 	}
-	if (assoc) {
-		array_init_size(out, ev_count(ev));
-	} else {
-		object_init(out);
-	}
-	for (;;) {
-		if (dec_next(r, ev) == FAILURE) {
-			zval_ptr_dtor(out);
+	if (ev->len == 0) {
+		if (dec_end(c, ev, DD_EV_MAP_END) == FAILURE) {
 			return FAILURE;
 		}
+		if (c->assoc) {
+			ZVAL_EMPTY_ARRAY(out);
+		} else {
+			object_init(out);
+		}
+		return SUCCESS;
+	}
+	ht = zend_new_array(ev_count(ev));
+	for (;;) {
+		if (dec_next(c, ev) == FAILURE) {
+			break;
+		}
 		if (ev->type == DD_EV_MAP_END) {
+			if (c->assoc) {
+				ZVAL_ARR(out, ht);
+			} else {
+				object_and_properties_init(out, zend_standard_class_def, ht);
+			}
 			return SUCCESS;
 		}
 		if (ev->type != DD_EV_KEY) {
 			throw_runtime(dd_error_message(DD_ERR_STATE));
-			zval_ptr_dtor(out);
-			return FAILURE;
+			break;
 		}
-		key = ev_string(ev);
-		rc = dec_next(r, ev);
-		if (rc == SUCCESS) {
-			rc = dec_value(r, ev, assoc, depth + 1, &val);
+		key = ev_key(c, ev);
+		if (!c->assoc && ZSTR_LEN(key) > 0 && ZSTR_VAL(key)[0] == '\0') {
+			/* As json_decode: such a name would read as a private or protected property. */
+			throw_runtime("a key starting with \"\\0\" cannot be a property name (decode with $assoc)");
+			break;
 		}
-		if (rc == FAILURE) {
+		key = zend_string_copy(key);
+		if (dec_next(c, ev) == FAILURE || dec_value(c, ev, depth + 1, &val) == FAILURE) {
 			zend_string_release(key);
-			zval_ptr_dtor(out);
-			return FAILURE;
+			break;
 		}
-		if (assoc) {
-			zend_symtable_update(Z_ARRVAL_P(out), key, &val);
+		if (c->assoc) {
+			zend_symtable_update(ht, key, &val);
 		} else {
-			zend_hash_update(Z_OBJPROP_P(out), key, &val);
+			zend_hash_update(ht, key, &val);
 		}
 		zend_string_release(key);
 	}
+	zend_array_destroy(ht);
+	return FAILURE;
 }
-
-static zend_result dec_value(dd_reader *r, dd_event *ev, bool assoc, unsigned depth, zval *out)
+static zend_result dec_value(dec_ctx *c, dd_event *ev, unsigned depth, zval *out)
 {
 	switch (ev->type) {
 	case DD_EV_NULL:
@@ -289,9 +386,9 @@ static zend_result dec_value(dd_reader *r, dd_event *ev, bool assoc, unsigned de
 		ZVAL_STR(out, ev_string(ev));
 		return SUCCESS;
 	case DD_EV_LIST_BEGIN:
-		return dec_list(r, ev, assoc, depth, out);
+		return dec_list(c, ev, depth, out);
 	case DD_EV_MAP_BEGIN:
-		return dec_map(r, ev, assoc, depth, out);
+		return dec_map(c, ev, depth, out);
 	case DD_EV_TIMESTAMP:
 	case DD_EV_TIMESTAMP_TZ:
 	case DD_EV_DAY:
@@ -306,23 +403,24 @@ static zend_result dec_value(dd_reader *r, dd_event *ev, bool assoc, unsigned de
 }
 
 /* Reads the single root value: exactly one value must be left in the message. */
-static zend_result dec_root(dd_reader *r, bool assoc, zval *out)
+static zend_result dec_root(dec_ctx *c, zval *out)
 {
 	dd_event ev;
-	int rc = dd_next(r, &ev);
+	int rc = dd_next(c->r, &ev);
 
 	if (rc == 0) {
 		throw_runtime("expected exactly one value");
 		return FAILURE;
 	}
-	if (dd_check(rc) == FAILURE || dec_value(r, &ev, assoc, 0, out) == FAILURE) {
+	if (dd_check(rc) == FAILURE || dec_value(c, &ev, 0, out) == FAILURE) {
 		return FAILURE;
 	}
-	rc = dd_next(r, &ev);
+	rc = dd_next(c->r, &ev);
 	if (rc == 0) {
 		return SUCCESS;
 	}
 	zval_ptr_dtor(out);
+	ZVAL_NULL(out); /* out may be return_value, which the engine destroys again if unused */
 	if (rc > 0) {
 		throw_runtime("expected exactly one value");
 	} else {
@@ -338,7 +436,8 @@ PHP_FUNCTION(dedup_decode)
 	zend_long max_bytes = 0;
 	bool max_bytes_is_null = true;
 	dd_reader *r = NULL;
-	zval result;
+	dec_ctx *c;
+	zend_result status;
 	int rc;
 
 	ZEND_PARSE_PARAMETERS_START(1, 3)
@@ -362,12 +461,20 @@ PHP_FUNCTION(dedup_decode)
 		RETURN_THROWS();
 	}
 
-	zend_result status = dec_root(r, assoc, &result);
+	c = ecalloc(1, sizeof(*c));
+	c->r = r;
+	c->assoc = assoc;
+	status = dec_root(c, return_value);
+	for (unsigned i = 0; i < KEY_CACHE; i++) {
+		if (c->keys[i].str != NULL) {
+			zend_string_release(c->keys[i].str);
+		}
+	}
+	efree(c);
 	dd_reader_free(r);
 	if (status == FAILURE) {
 		RETURN_THROWS();
 	}
-	ZVAL_COPY_VALUE(return_value, &result);
 }
 
 /* Arginfo written from dedup.stub.php. */
@@ -389,17 +496,38 @@ static const zend_function_entry dedup_functions[] = {
 	ZEND_FE_END
 };
 
+PHP_RINIT_FUNCTION(dedup)
+{
+#if defined(ZTS) && defined(COMPILE_DL_DEDUP)
+	ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+	return SUCCESS;
+}
+
+PHP_MINFO_FUNCTION(dedup)
+{
+	php_info_print_table_start();
+	php_info_print_table_row(2, "dedup support", "enabled");
+	php_info_print_table_row(2, "Version", PHP_DEDUP_VERSION);
+	php_info_print_table_end();
+}
+
 zend_module_entry dedup_module_entry = {
 	STANDARD_MODULE_HEADER,
 	"dedup",
 	dedup_functions,
 	NULL,
 	NULL,
+	PHP_RINIT(dedup),
 	NULL,
-	NULL,
-	NULL,
-	"0.3.0",
+	PHP_MINFO(dedup),
+	PHP_DEDUP_VERSION,
 	STANDARD_MODULE_PROPERTIES
 };
 
+#ifdef COMPILE_DL_DEDUP
+# ifdef ZTS
+ZEND_TSRMLS_CACHE_DEFINE()
+# endif
 ZEND_GET_MODULE(dedup)
+#endif

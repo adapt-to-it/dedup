@@ -46,6 +46,23 @@ final class Point {
 }
 check(dedup_decode(dedup_encode(new Point()), true) === ['x' => 1], 'public properties only');
 
+// Objects as json_encode sees them: backed enums by value, ArrayObject by its storage.
+enum Suit: string {
+    case Hearts = 'H';
+}
+enum Plain {
+    case One;
+}
+check(dedup_decode(dedup_encode(['s' => Suit::Hearts]), true) === ['s' => 'H'], 'backed enum');
+check(throws(fn() => dedup_encode(Plain::One), TypeError::class), 'non-backed enum');
+check(dedup_decode(dedup_encode(new ArrayObject(['a' => 1, 'b' => [2]])), true) === ['a' => 1, 'b' => [2]], 'ArrayObject');
+if (PHP_VERSION_ID >= 80400) {
+    $lazy = (new ReflectionClass(Point::class))->newLazyGhost(function () {
+        throw new LogicException('init');
+    });
+    check(throws(fn() => dedup_encode($lazy), LogicException::class), 'lazy object that throws');
+}
+
 $x = 1;
 $refs = [&$x, 2];
 check(dedup_encode($refs) === dedup_encode([1, 2]), 'references');
@@ -68,6 +85,29 @@ check(throws(fn() => dedup_encode(["\xff" => 1]), RuntimeException::class), 'key
 check(throws(fn() => dedup_encode([1, STDIN]), TypeError::class), 'resource');
 check(dedup_encode([1, 2]) === dedup_encode([1, 2]), 'usable after errors');
 
+// Empty containers, and map keys shared by many maps, beyond the 256 slots of the key cache
+// and evicted while a nested map is decoded.
+check(dedup_decode(dedup_encode([])) === [], 'empty list');
+check($same(dedup_decode(dedup_encode(new stdClass())), new stdClass()), 'empty map');
+check(dedup_decode(dedup_encode((object) []), true) === [], 'empty map as array');
+$rows = [];
+for ($i = 0; $i < 300; $i++) {
+    $row = [];
+    for ($k = 0; $k < 300; $k += 7) {
+        $row["k$k"] = ($k % 3) ? $i : ['k' . ($k + 1) => ["k$i" => $k], "k$k" => []];
+    }
+    $rows[] = $row;
+}
+$back = dedup_decode(dedup_encode($rows));
+check($same($back, json_decode(json_encode($rows))), 'many shared keys as objects');
+check(dedup_decode(dedup_encode($rows), true) === $rows, 'many shared keys as arrays');
+
+// A key starting with NUL is no property name, as for json_decode.
+$nul = dedup_encode(["\0a" => 1]);
+check(dedup_decode($nul, true) === ["\0a" => 1], 'NUL key as array');
+check(throws(fn() => dedup_decode($nul), RuntimeException::class), 'NUL key as object');
+check(throws(fn() => dedup_decode(dedup_encode([[["\0a" => [1, 2]]]])), RuntimeException::class), 'nested NUL key');
+
 check(throws(fn() => dedup_decode('garbage'), RuntimeException::class), 'garbage');
 check(throws(fn() => dedup_decode(''), RuntimeException::class), 'empty');
 $big = dedup_encode(range(1, 10000));
@@ -83,10 +123,35 @@ for ($i = 0; $i < strlen($big); $i += 97) {
     }
 }
 
+// The error paths free what they built: memory stays flat over repeated failures.
+$cases = [fn() => dedup_decode($nul), fn() => dedup_encode([1, ['a' => [2, "\xff"]]]),
+    fn() => dedup_encode(['a' => [1, Plain::One]]), fn() => dedup_decode(substr($big, 0, -3))];
+for ($round = 0; $round < 2; $round++) {
+    $before = memory_get_usage();
+    for ($i = 0; $i < 2000; $i++) {
+        foreach ($cases as $f) {
+            try {
+                $f();
+            } catch (Throwable $e) {
+            }
+        }
+    }
+    unset($e);
+}
+check(memory_get_usage() === $before, 'no leak on error paths');
+check(phpversion('dedup') === '0.3.0', 'module version');
+
 // Messages written through the C API: bytes, a day, two roots, no roots.
 check(dedup_decode(hex2bin('444455500100000001046300ff01')) === "\x00\xff\x01", 'bytes');
 check(throws(fn() => dedup_decode(hex2bin('44445550010000000104b2f0a802')), RuntimeException::class), 'day');
 check(throws(fn() => dedup_decode(hex2bin('444455500100000002021112')), RuntimeException::class), 'two roots');
+// Two roots, the first a list: the list is built, then freed; the result is unused.
+try {
+    dedup_decode(hex2bin('44445550010000000203711112'));
+    check(false, 'list then int');
+} catch (RuntimeException $e) {
+    check($e->getMessage() === 'expected exactly one value', 'list then int');
+}
 check(throws(fn() => dedup_decode(hex2bin('44445550010000')), RuntimeException::class), 'no roots');
 
 echo "php: ok\n";
