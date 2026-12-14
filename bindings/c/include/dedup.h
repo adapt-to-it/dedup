@@ -29,7 +29,8 @@ enum {
     DD_ERR_UTF8 = -3,     /* string or key is not UTF-8 */
     DD_ERR_DECODE = -4,   /* invalid message */
     DD_ERR_INTERNAL = -5, /* internal error (panic caught) */
-    DD_ERR_LIMIT = -6     /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
+    DD_ERR_LIMIT = -6,    /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
+    DD_ERR_JSON = -7      /* invalid JSON (dd_encode_json) */
 };
 
 /* Static text describing a code. Never NULL. */
@@ -70,6 +71,14 @@ int dd_map_end(dd_writer *w);
  */
 int dd_writer_finish(dd_writer *w, int level4, uint8_t **out, size_t *out_len);
 void dd_buf_free(uint8_t *buf, size_t len); /* accepts NULL */
+
+/*
+ * Encode one JSON document (UTF-8, explicit length) as a single root, in one call: for callers
+ * where every event costs a foreign call. Integers that fit an int64_t become ints, the other
+ * numbers floats; strings stay strings; objects keep their key order. level4, *out and *out_len
+ * as in dd_writer_finish. Invalid JSON, or nesting deeper than 128 levels: DD_ERR_JSON and no buffer.
+ */
+int dd_encode_json(const char *json, size_t len, int level4, uint8_t **out, size_t *out_len);
 
 /* ---- Reading ---- */
 

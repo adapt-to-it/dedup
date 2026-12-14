@@ -145,6 +145,8 @@ name = "dedup-c"
 version = "0.3.0"
 dependencies = [
  "dedup-format",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

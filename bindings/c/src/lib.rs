@@ -1,10 +1,12 @@
 //! C interface for deDUP (see include/dedup.h).
 use std::ffi::{c_char, c_int};
+use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::ptr;
 use std::slice;
 
 use dedup::{Date, Decimal, EncodeOptions, Value};
+use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
 const DD_OK: c_int = 0;
 const DD_ERR_ARG: c_int = -1;
@@ -13,6 +15,7 @@ const DD_ERR_UTF8: c_int = -3;
 const DD_ERR_DECODE: c_int = -4;
 const DD_ERR_INTERNAL: c_int = -5;
 const DD_ERR_LIMIT: c_int = -6;
+const DD_ERR_JSON: c_int = -7;
 
 // ---- Utilities ----
 
@@ -42,6 +45,7 @@ pub extern "C" fn dd_error_message(code: c_int) -> *const c_char {
         DD_ERR_DECODE => b"invalid message\0",
         DD_ERR_INTERNAL => b"internal error\0",
         DD_ERR_LIMIT => b"decoded data over the limit\0",
+        DD_ERR_JSON => b"invalid JSON\0",
         _ => b"unknown error code\0",
     };
     msg.as_ptr() as *const c_char
@@ -282,18 +286,22 @@ pub extern "C" fn dd_writer_finish(
         if !wr.stack.is_empty() {
             return DD_ERR_STATE;
         }
-        let opts = EncodeOptions { entropy: level4 != 0, optimal: level4 >= 2, ..Default::default() };
-        let buf = dedup::encode(&wr.roots, &opts).into_boxed_slice();
-        let len = buf.len();
-        let p = Box::into_raw(buf) as *mut u8;
-        // SAFETY: see above; p and len describe the buffer just created.
-        unsafe {
-            *out = p;
-            *out_len = len;
-        }
+        // SAFETY: see above.
+        unsafe { encode_into(&wr.roots, level4, out, out_len) };
         wr.roots.clear();
         DD_OK
     })
+}
+
+/// Encode `roots` and hand the buffer over through `out` and `out_len` (freed with dd_buf_free).
+///
+/// # Safety
+/// `out` and `out_len` must be non-NULL and writable.
+unsafe fn encode_into(roots: &[Value], level4: c_int, out: *mut *mut u8, out_len: *mut usize) {
+    let opts = EncodeOptions { entropy: level4 != 0, optimal: level4 >= 2, ..Default::default() };
+    let buf = dedup::encode(roots, &opts).into_boxed_slice();
+    *out_len = buf.len();
+    *out = Box::into_raw(buf) as *mut u8;
 }
 
 #[no_mangle]
@@ -304,6 +312,94 @@ pub extern "C" fn dd_buf_free(buf: *mut u8, len: usize) {
         }
         // SAFETY: buf and len come from dd_writer_finish.
         drop(unsafe { Box::from_raw(ptr::slice_from_raw_parts_mut(buf, len)) });
+    })
+}
+
+// ---- JSON ----
+
+/// A JSON document as a deDUP value: integers that fit an i64 become Int, the other numbers
+/// Float, objects keep their key order.
+struct Json(Value);
+
+impl<'de> Deserialize<'de> for Json {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        d.deserialize_any(JsonVisitor).map(Json)
+    }
+}
+
+struct JsonVisitor;
+
+impl<'de> Visitor<'de> for JsonVisitor {
+    type Value = Value;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_unit<E>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_bool<E>(self, b: bool) -> Result<Value, E> {
+        Ok(Value::Bool(b))
+    }
+    fn visit_i64<E>(self, i: i64) -> Result<Value, E> {
+        Ok(Value::Int(i))
+    }
+    fn visit_u64<E>(self, u: u64) -> Result<Value, E> {
+        Ok(i64::try_from(u).map_or(Value::Float(u as f64), Value::Int))
+    }
+    fn visit_f64<E>(self, f: f64) -> Result<Value, E> {
+        Ok(Value::Float(f))
+    }
+    fn visit_str<E>(self, s: &str) -> Result<Value, E> {
+        Ok(Value::Str(s.to_owned()))
+    }
+    fn visit_string<E>(self, s: String) -> Result<Value, E> {
+        Ok(Value::Str(s))
+    }
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let mut items = Vec::new();
+        while let Some(Json(v)) = seq.next_element()? {
+            items.push(v);
+        }
+        Ok(Value::List(items))
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
+        let mut pairs = Vec::new();
+        while let Some((k, Json(v))) = map.next_entry::<String, Json>()? {
+            pairs.push((k.into(), v));
+        }
+        Ok(Value::Map(pairs))
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn dd_encode_json(
+    json: *const c_char,
+    len: usize,
+    level4: c_int,
+    out: *mut *mut u8,
+    out_len: *mut usize,
+) -> c_int {
+    guard(DD_ERR_INTERNAL, || {
+        if out.is_null() || out_len.is_null() {
+            return DD_ERR_ARG;
+        }
+        // SAFETY: out and out_len are non-NULL and owned by the caller.
+        unsafe {
+            *out = ptr::null_mut();
+            *out_len = 0;
+        }
+        let bytes = match raw_bytes(json as *const u8, len) {
+            Some(b) => b,
+            None => return DD_ERR_ARG,
+        };
+        let root = match serde_json::from_slice::<Json>(bytes) {
+            Ok(Json(v)) => v,
+            Err(_) => return DD_ERR_JSON,
+        };
+        // SAFETY: see above.
+        unsafe { encode_into(&[root], level4, out, out_len) };
+        DD_OK
     })
 }
 

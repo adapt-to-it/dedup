@@ -1,4 +1,4 @@
-/* C interface test: event-based writing, reading back, errors, corrupt input. */
+/* C interface test: event-based writing, reading back, JSON input, errors, corrupt input. */
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
@@ -177,6 +177,44 @@ static void limit(void) {
     dd_buf_free(buf, len);
 }
 
+/* dd_encode_json writes the same message as the equivalent events. */
+static void json(void) {
+    const char *doc = "{\"z\":[1,2.5,\"x \\u00e8\",null,true],\"a\":{\"c\":-3},"
+                      "\"n\":[18446744073709551615,9223372036854775807]}";
+    for (int level4 = 0; level4 <= 1; level4++) {
+        dd_writer *w = dd_writer_new();
+        OK(dd_map_begin(w));
+        OK(K(w, "z")); OK(dd_list_begin(w));
+        OK(dd_int(w, 1)); OK(dd_float(w, 2.5)); OK(S(w, "x \xc3\xa8")); OK(dd_null(w)); OK(dd_bool(w, 1));
+        OK(dd_list_end(w));
+        OK(K(w, "a")); OK(dd_map_begin(w)); OK(K(w, "c")); OK(dd_int(w, -3)); OK(dd_map_end(w));
+        OK(K(w, "n")); OK(dd_list_begin(w));
+        OK(dd_float(w, 18446744073709551616.0)); OK(dd_int(w, INT64_MAX));   /* over int64_t: float */
+        OK(dd_list_end(w));
+        OK(dd_map_end(w));
+        uint8_t *want, *got; size_t want_len, got_len;
+        OK(dd_writer_finish(w, level4, &want, &want_len));
+        dd_writer_free(w);
+        OK(dd_encode_json(doc, strlen(doc), level4, &got, &got_len));
+        assert(got_len == want_len && memcmp(got, want, got_len) == 0);
+        dd_buf_free(want, want_len);
+        dd_buf_free(got, got_len);
+    }
+
+    char deep[400];
+    memset(deep, '[', 200); memset(deep + 200, ']', 200);
+    const char *bad[] = {"", "{\"a\":", "1 2", "\"\xff\"", "{\"a\":1e999}", "nul"};
+    uint8_t *buf = (uint8_t *)1; size_t len = 1;
+    for (size_t i = 0; i < sizeof bad / sizeof *bad; i++) {
+        assert(dd_encode_json(bad[i], strlen(bad[i]), 1, &buf, &len) == DD_ERR_JSON && buf == NULL && len == 0);
+    }
+    assert(dd_encode_json(deep, sizeof deep, 1, &buf, &len) == DD_ERR_JSON && buf == NULL);
+    assert(dd_encode_json(NULL, 3, 1, &buf, &len) == DD_ERR_ARG);
+    assert(dd_encode_json("1", 1, 1, NULL, &len) == DD_ERR_ARG);
+    assert(dd_encode_json("1", 1, 1, &buf, NULL) == DD_ERR_ARG);
+    assert(dd_error_message(DD_ERR_JSON) != NULL);
+}
+
 static void corrupted(void) {
     dd_writer *w = dd_writer_new();
     write_sample(w);
@@ -209,6 +247,7 @@ int main(void) {
     float_specials();
     errors();
     limit();
+    json();
     corrupted();
     puts("c: ok");
     return 0;
