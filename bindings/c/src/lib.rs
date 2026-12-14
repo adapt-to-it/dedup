@@ -6,7 +6,7 @@ use std::ptr;
 use std::slice;
 
 use dedup::{Date, Decimal, EncodeOptions, Value};
-use serde::de::{Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 
 const DD_OK: c_int = 0;
 const DD_ERR_ARG: c_int = -1;
@@ -64,7 +64,7 @@ pub struct DdWriter {
     roots: Vec<Value>,
     /// Keys seen since the last finish: a repeated key shares one allocation, as in a decoded
     /// message (measured on the corpus: events -33%, and a lighter drop in finish).
-    keys: std::collections::HashSet<dedup::Key>,
+    keys: Keys,
 }
 
 impl DdWriter {
@@ -255,14 +255,7 @@ pub extern "C" fn dd_key(w: *mut DdWriter, k: *const c_char, len: usize) -> c_in
         };
         match wr.stack.last_mut() {
             Some(Frame::Map(_, key)) if key.is_none() => {
-                *key = Some(match wr.keys.get(text) {
-                    Some(k) => k.clone(),
-                    None => {
-                        let k: dedup::Key = text.into();
-                        wr.keys.insert(k.clone());
-                        k
-                    }
-                });
+                *key = Some(intern(&mut wr.keys, text));
                 DD_OK
             }
             _ => DD_ERR_STATE,
@@ -329,18 +322,53 @@ pub extern "C" fn dd_buf_free(buf: *mut u8, len: usize) {
 // ---- JSON ----
 
 /// A JSON document as a deDUP value: integers that fit an i64 become Int, the other numbers
-/// Float, objects keep their key order.
-struct Json(Value);
+/// Float, objects keep their key order. A repeated key shares one allocation, as in dd_key.
+struct Json<'k>(&'k mut Keys);
 
-impl<'de> Deserialize<'de> for Json {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        d.deserialize_any(JsonVisitor).map(Json)
+type Keys = std::collections::HashSet<dedup::Key>;
+
+fn intern(keys: &mut Keys, s: &str) -> dedup::Key {
+    match keys.get(s) {
+        Some(k) => k.clone(),
+        None => {
+            let k: dedup::Key = s.into();
+            keys.insert(k.clone());
+            k
+        }
     }
 }
 
-struct JsonVisitor;
+impl<'de> DeserializeSeed<'de> for Json<'_> {
+    type Value = Value;
 
-impl<'de> Visitor<'de> for JsonVisitor {
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+
+/// A map key, interned.
+struct JsonKey<'k>(&'k mut Keys);
+
+impl<'de> DeserializeSeed<'de> for JsonKey<'_> {
+    type Value = dedup::Key;
+
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<dedup::Key, D::Error> {
+        d.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for JsonKey<'_> {
+    type Value = dedup::Key;
+
+    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str("a JSON object key")
+    }
+    fn visit_str<E>(self, s: &str) -> Result<dedup::Key, E> {
+        Ok(intern(self.0, s))
+    }
+}
+
+impl<'de> Visitor<'de> for Json<'_> {
     type Value = Value;
 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -369,15 +397,15 @@ impl<'de> Visitor<'de> for JsonVisitor {
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
         let mut items = Vec::new();
-        while let Some(Json(v)) = seq.next_element()? {
+        while let Some(v) = seq.next_element_seed(Json(&mut *self.0))? {
             items.push(v);
         }
         Ok(Value::List(items))
     }
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut pairs = Vec::new();
-        while let Some((k, Json(v))) = map.next_entry::<String, Json>()? {
-            pairs.push((k.into(), v));
+        while let Some(k) = map.next_key_seed(JsonKey(&mut *self.0))? {
+            pairs.push((k, map.next_value_seed(Json(&mut *self.0))?));
         }
         Ok(Value::Map(pairs))
     }
@@ -404,8 +432,10 @@ pub extern "C" fn dd_encode_json(
             Some(b) => b,
             None => return DD_ERR_ARG,
         };
-        let root = match serde_json::from_slice::<Json>(bytes) {
-            Ok(Json(v)) => v,
+        let mut keys = Keys::default();
+        let mut de = serde_json::Deserializer::from_slice(bytes);
+        let root = match Json(&mut keys).deserialize(&mut de).and_then(|v| de.end().map(|()| v)) {
+            Ok(v) => v,
             Err(_) => return DD_ERR_JSON,
         };
         // SAFETY: see above.
