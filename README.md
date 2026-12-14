@@ -241,8 +241,7 @@ All implementations share one API (`encode`, `decode`, `encode_many`, `decode_ma
 `optimal` option for smaller output at a much slower encoding (`level4 = 2` in C), and pass
 the same [conformance suite](conformance/README.md): 27 cases, 63 encodings and 38 invalid
 messages that must be rejected. PHP is the exception for now: `dedup_encode` and `dedup_decode`
-only, and no mapping yet for the typed values (timestamp, day, time, decimal), which
-`dedup_decode` rejects.
+only, and day, time and decimal can be read but not written (see [PHP](#php)).
 
 ```python
 import dedup
@@ -275,6 +274,16 @@ $data = dedup_decode(file_get_contents('php://input'), assoc: true, max_bytes: 6
 `dedup_encode(mixed $value, bool $level4 = true, bool $optimal = false): string` and
 `dedup_decode(string $data, bool $assoc = false, ?int $max_bytes = null): mixed`; signatures and
 errors in [`dedup.stub.php`](bindings/php/dedup.stub.php). Pass `max_bytes` for request bodies.
+
+Typed values. Any `DateTimeInterface` is written as a timestamp, with its UTC offset when it is
+not 0 (a named zone such as `Europe/Rome` keeps only the offset of that instant); it is read back
+as a `DateTimeImmutable` in UTC or at that fixed offset. A day is read as a `DateTimeImmutable` at
+midnight UTC, a time of day as an `int` of microseconds since midnight, a decimal as an exact
+`string` (`"12.50"`); PHP has no type that would write them back. Microseconds, the format's
+precision, are kept. Refused with a `RuntimeException`: writing a date beyond ±292 000 years
+(int64 microseconds) or with an offset in seconds (local mean time before 1900 or so); reading
+an offset beyond ±99:59, a time of day past 24 hours or a decimal with more than 1024 decimal
+places.
 
 Installing. The extension is a module of the PHP interpreter, not a Composer library: on a web
 server it must be installed and enabled by whoever administers PHP (on cPanel, WHM or the

@@ -7,8 +7,10 @@
 #endif
 #include "php.h"
 #include "ext/standard/info.h"
+#include "ext/date/php_date.h"
 #include "zend_enum.h"
 #include "zend_exceptions.h"
+#include "zend_execute.h"
 #include "ext/spl/spl_exceptions.h"
 #include "dedup.h"
 
@@ -16,6 +18,12 @@
 
 /* Containers nested deeper than this are refused (encode and decode). */
 #define DEDUP_MAX_DEPTH 512
+
+/* Largest UTC offset DateTimeZone accepts, in minutes (+-99:59). */
+#define DEDUP_MAX_OFFSET_MIN 5999
+
+/* Largest decimal scale decoded. */
+#define DEDUP_MAX_SCALE 1024
 
 static void throw_runtime(const char *msg)
 {
@@ -40,6 +48,80 @@ static zend_result check_depth(unsigned depth)
 		throw_runtime("nesting deeper than 512 levels");
 		return FAILURE;
 	}
+	return SUCCESS;
+}
+
+/* ---- Calls into the date classes ---- */
+
+/* Calls a method of ce on self (NULL for a static method) with argc arguments. On success *ret is
+   set; on an exception it is not, and the caller frees nothing. */
+static zend_result call_method(zend_object *self, zend_class_entry *ce, const char *name, size_t len,
+	uint32_t argc, zval *argv, zval *ret)
+{
+	zend_function *fn = zend_hash_str_find_ptr(&ce->function_table, name, len);
+
+	ZVAL_NULL(ret);
+	zend_call_known_function(fn, self, ce, ret, argc, argv, NULL);
+	return EG(exception) ? FAILURE : SUCCESS;
+}
+
+/* A new object of ce built with one string argument (its constructor). */
+static zend_result new_obj(zval *obj, zend_class_entry *ce, const char *arg)
+{
+	zval a;
+	zval ret;
+	zend_result rc;
+
+	object_init_ex(obj, ce);
+	ZVAL_STRING(&a, arg);
+	rc = call_method(Z_OBJ_P(obj), ce, "__construct", sizeof("__construct") - 1, 1, &a, &ret);
+	zval_ptr_dtor(&a);
+	if (rc == FAILURE) {
+		zval_ptr_dtor(obj);
+		return FAILURE;
+	}
+	zval_ptr_dtor(&ret);
+	return SUCCESS;
+}
+
+/* The integer result of a method of the date object v. */
+static zend_result call_long(zval *v, const char *name, size_t len, int64_t *res)
+{
+	zval ret;
+
+	if (call_method(Z_OBJ_P(v), Z_OBJCE_P(v), name, len, 0, NULL, &ret) == FAILURE) {
+		return FAILURE;
+	}
+	if (Z_TYPE(ret) != IS_LONG) {
+		zval_ptr_dtor(&ret);
+		throw_runtime("date out of range");
+		return FAILURE;
+	}
+	*res = Z_LVAL(ret);
+	zval_ptr_dtor(&ret);
+	return SUCCESS;
+}
+
+/* (int) of format('u') of the date object v: the microseconds. */
+static zend_result call_us(zval *v, int64_t *res)
+{
+	zval arg;
+	zval ret;
+	zend_result rc;
+
+	ZVAL_STRING(&arg, "u");
+	rc = call_method(Z_OBJ_P(v), Z_OBJCE_P(v), "format", sizeof("format") - 1, 1, &arg, &ret);
+	zval_ptr_dtor(&arg);
+	if (rc == FAILURE) {
+		return FAILURE;
+	}
+	if (Z_TYPE(ret) != IS_STRING) {
+		zval_ptr_dtor(&ret);
+		throw_runtime("date out of range");
+		return FAILURE;
+	}
+	*res = zval_get_long(&ret);
+	zval_ptr_dtor(&ret);
 	return SUCCESS;
 }
 
@@ -105,6 +187,44 @@ static zend_result enc_array(dd_writer *w, HashTable *ht, unsigned depth)
 	return dd_check(dd_list_end(w));
 }
 
+/* A DateTimeInterface (subclasses included): its instant as a timestamp, with its offset when that
+   is not 0. Offsets with seconds, and instants beyond int64 microseconds, are refused. */
+static zend_result enc_datetime(dd_writer *w, zval *v)
+{
+	int64_t ts;
+	int64_t us;
+	int64_t off;
+	int64_t micros;
+
+	if (call_long(v, "gettimestamp", sizeof("gettimestamp") - 1, &ts) == FAILURE
+		|| call_us(v, &us) == FAILURE
+		|| call_long(v, "getoffset", sizeof("getoffset") - 1, &off) == FAILURE) {
+		return FAILURE;
+	}
+	if (off % 60 != 0) {
+		throw_runtime("an offset with seconds cannot be encoded");
+		return FAILURE;
+	}
+	if (off / 60 > DEDUP_MAX_OFFSET_MIN || off / 60 < -DEDUP_MAX_OFFSET_MIN) {
+		throw_runtime("offset beyond +-99:59");
+		return FAILURE;
+	}
+	/* ts * 1e6 + us must stay within int64. The low limit's quotient is one below
+	   ZEND_LONG_MIN / 1e6 and only the part of us above its remainder fits there. */
+	if (ts > (ZEND_LONG_MAX - us) / 1000000
+		|| ts < ZEND_LONG_MIN / 1000000 - 1
+		|| (ts == ZEND_LONG_MIN / 1000000 - 1 && us < 1000000 + ZEND_LONG_MIN % 1000000)) {
+		throw_runtime("timestamp beyond int64 microseconds");
+		return FAILURE;
+	}
+	/* Unsigned arithmetic avoids signed overflow at the limits; the checks above show the result fits. */
+	micros = (int64_t) ((uint64_t) ts * 1000000u + (uint64_t) us);
+	if (off == 0) {
+		return dd_check(dd_timestamp(w, micros));
+	}
+	return dd_check(dd_timestamp_tz(w, micros, (int32_t) (off / 60)));
+}
+
 /* An object as json_encode sees it: a backed enum is its value, any other object the map of its
    public properties (get_properties_for, so ArrayObject gives its storage). */
 static zend_result enc_object(dd_writer *w, zval *v, unsigned depth)
@@ -113,6 +233,10 @@ static zend_result enc_object(dd_writer *w, zval *v, unsigned depth)
 	HashTable *props;
 	zend_result rc;
 
+	/* Date objects, subclasses included, before enums and properties. */
+	if (instanceof_function(ce, php_date_get_interface_ce())) {
+		return enc_datetime(w, v);
+	}
 	if (ce->ce_flags & ZEND_ACC_ENUM) {
 		if (ce->enum_backing_type == IS_UNDEF) {
 			zend_type_error("dedup_encode(): non-backed enum %s cannot be encoded", ZSTR_VAL(ce->name));
@@ -368,6 +492,154 @@ static zend_result dec_map(dec_ctx *c, dd_event *ev, unsigned depth, zval *out)
 	zend_array_destroy(ht);
 	return FAILURE;
 }
+
+/* A DateTimeImmutable (UTC) from "SEC.UUUUUU" built with createFromFormat('U.u', ..., UTC). */
+static zend_result dt_utc(zval *out, int64_t sec, int64_t us)
+{
+	char buf[64];
+	zval args[3];
+	zval ret;
+	zend_class_entry *ce = php_date_get_immutable_ce();
+	zend_result rc;
+
+	snprintf(buf, sizeof(buf), "%lld.%06lld", (long long) sec, (long long) us);
+	if (new_obj(&args[2], php_date_get_timezone_ce(), "UTC") == FAILURE) {
+		return FAILURE;
+	}
+	ZVAL_STRING(&args[0], "U.u");
+	ZVAL_STRING(&args[1], buf);
+	rc = call_method(NULL, ce, "createfromformat", sizeof("createfromformat") - 1, 3, args, &ret);
+	zval_ptr_dtor(&args[0]);
+	zval_ptr_dtor(&args[1]);
+	zval_ptr_dtor(&args[2]);
+	if (rc == FAILURE) {
+		return FAILURE;
+	}
+	if (Z_TYPE(ret) != IS_OBJECT) {
+		zval_ptr_dtor(&ret);
+		throw_runtime("date out of range");
+		return FAILURE;
+	}
+	ZVAL_COPY_VALUE(out, &ret);
+	return SUCCESS;
+}
+
+/* Timestamp: micros since the epoch, split as floor(micros / 1e6) seconds and the rest. */
+static zend_result dec_timestamp(int64_t micros, zval *out)
+{
+	int64_t sec = micros / 1000000;
+	int64_t us = micros % 1000000;
+
+	if (us < 0) {
+		sec--;
+		us += 1000000;
+	}
+	return dt_utc(out, sec, us);
+}
+
+/* Day: days since 1970-01-01, as the midnight UTC of that day. */
+static zend_result dec_day(int64_t days, zval *out)
+{
+	return dt_utc(out, days * 86400, 0);
+}
+
+/* Timestamp with offset: the UTC instant, then setTimezone to the fixed offset. */
+static zend_result dec_timestamp_tz(const dd_event *ev, zval *out)
+{
+	char buf[16];
+	zval dt;
+	zval tz;
+	zval ret;
+	int32_t n = ev->n;
+	int32_t a;
+	zend_result rc;
+
+	if (n > DEDUP_MAX_OFFSET_MIN || n < -DEDUP_MAX_OFFSET_MIN) {
+		throw_runtime("offset beyond +-99:59");
+		return FAILURE;
+	}
+	if (dec_timestamp(ev->i, &dt) == FAILURE) {
+		return FAILURE;
+	}
+	a = n < 0 ? -n : n;
+	snprintf(buf, sizeof(buf), "%c%02d:%02d", n < 0 ? '-' : '+', a / 60, a % 60);
+	if (new_obj(&tz, php_date_get_timezone_ce(), buf) == FAILURE) {
+		zval_ptr_dtor(&dt);
+		return FAILURE;
+	}
+	rc = call_method(Z_OBJ_P(&dt), Z_OBJCE_P(&dt), "settimezone", sizeof("settimezone") - 1, 1, &tz, &ret);
+	zval_ptr_dtor(&tz);
+	zval_ptr_dtor(&dt);
+	if (rc == FAILURE) {
+		return FAILURE;
+	}
+	ZVAL_COPY_VALUE(out, &ret);
+	return SUCCESS;
+}
+
+/* Decimal: the i128 mantissa (hi, lo, two's complement) with scale n, as plain notation. */
+static zend_result dec_decimal(const dd_event *ev, zval *out)
+{
+	uint32_t limb[4];
+	char digits[40];
+	size_t nd = 0;
+	size_t lead = 0;
+	size_t total;
+	size_t len;
+	int32_t s = ev->n;
+	uint64_t mh = (uint64_t) ev->i;
+	uint64_t ml = ev->u;
+	bool neg = ev->i < 0;
+	zend_string *str;
+	char *p;
+
+	if (s < 0 || s > DEDUP_MAX_SCALE) {
+		throw_runtime("decimal scale beyond 1024");
+		return FAILURE;
+	}
+	if (neg) {
+		/* Two's complement negation of the 128-bit mantissa; the carry goes up when ml is 0. */
+		uint64_t carry = ml == 0 ? 1 : 0;
+		ml = ~ml + 1;
+		mh = ~mh + carry;
+	}
+	limb[0] = (uint32_t) (mh >> 32);
+	limb[1] = (uint32_t) mh;
+	limb[2] = (uint32_t) (ml >> 32);
+	limb[3] = (uint32_t) ml;
+	/* Decimal digits of the magnitude, least significant first. */
+	do {
+		uint64_t rem = 0;
+		for (int k = 0; k < 4; k++) {
+			uint64_t cur = (rem << 32) | limb[k];
+			limb[k] = (uint32_t) (cur / 10);
+			rem = cur % 10;
+		}
+		digits[nd++] = (char) ('0' + rem);
+	} while (limb[0] | limb[1] | limb[2] | limb[3]);
+
+	/* At least one digit before the point: "0.05" for 5 at scale 2. */
+	if (s > 0 && nd <= (size_t) s) {
+		lead = (size_t) s + 1 - nd;
+	}
+	total = nd + lead;
+	len = (neg ? 1 : 0) + total + (s > 0 ? 1 : 0);
+	str = zend_string_alloc(len, 0);
+	p = ZSTR_VAL(str);
+	if (neg) {
+		*p++ = '-';
+	}
+	for (size_t i = 0; i < total; i++) {
+		*p++ = i < lead ? '0' : digits[nd - 1 - (i - lead)];
+		if (s > 0 && i + 1 == total - (size_t) s) {
+			*p++ = '.';
+		}
+	}
+	*p = '\0';
+	ZVAL_NEW_STR(out, str);
+	return SUCCESS;
+}
+
 static zend_result dec_value(dec_ctx *c, dd_event *ev, unsigned depth, zval *out)
 {
 	switch (ev->type) {
@@ -392,12 +664,20 @@ static zend_result dec_value(dec_ctx *c, dd_event *ev, unsigned depth, zval *out
 	case DD_EV_MAP_BEGIN:
 		return dec_map(c, ev, depth, out);
 	case DD_EV_TIMESTAMP:
+		return dec_timestamp(ev->i, out);
 	case DD_EV_TIMESTAMP_TZ:
+		return dec_timestamp_tz(ev, out);
 	case DD_EV_DAY:
+		return dec_day(ev->i, out);
 	case DD_EV_TIME:
+		if ((uint64_t) ev->i >= 86400000000ULL) {
+			throw_runtime("time of day beyond 24 hours");
+			return FAILURE;
+		}
+		ZVAL_LONG(out, ev->i);
+		return SUCCESS;
 	case DD_EV_DECIMAL:
-		throw_runtime("type not supported yet");
-		return FAILURE;
+		return dec_decimal(ev, out);
 	default:
 		throw_runtime(dd_error_message(DD_ERR_STATE));
 		return FAILURE;

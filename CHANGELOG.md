@@ -18,6 +18,8 @@
 ### Added
 - PHP extension (`bindings/php`): `dedup_encode` and `dedup_decode`, built with
   `phpize && ./configure && make` or installed from the prebuilt Linux modules of the Release.
+  Timestamps map to `DateTimeInterface` both ways; days, times of day and decimals are read as
+  `DateTimeImmutable`, `int` microseconds and exact strings.
 - C binding: `dd_encode_json`, a JSON document to a message in one call, and `DD_ERR_JSON`.
 
 ### Performance

@@ -156,7 +156,6 @@ check(phpversion('dedup') === '0.3.0', 'module version');
 
 // Messages written through the C API: bytes, a day, two roots, no roots.
 check(dedup_decode(hex2bin('444455500100000001046300ff01')) === "\x00\xff\x01", 'bytes');
-check(throws(fn() => dedup_decode(hex2bin('44445550010000000104b2f0a802')), RuntimeException::class), 'day');
 check(throws(fn() => dedup_decode(hex2bin('444455500100000002021112')), RuntimeException::class), 'two roots');
 // Two roots, the first a list: the list is built, then freed; the result is unused.
 try {
@@ -166,5 +165,65 @@ try {
     check($e->getMessage() === 'expected exactly one value', 'list then int');
 }
 check(throws(fn() => dedup_decode(hex2bin('44445550010000')), RuntimeException::class), 'no roots');
+
+// Typed values. Messages written by the Python binding (level 4 off) or, at the edges, by the C
+// API: decode gives DateTimeImmutable (UTC, or the fixed offset), int microseconds for a time of
+// day, a string for a decimal.
+$iso = fn($d) => $d instanceof DateTimeImmutable ? $d->format('Y-m-d\TH:i:s.uP') : $d;
+$typed = [
+    'ts' => ['44445550010000000109b08086aceab4aab106', '2026-12-15T10:30:45.123456+00:00'],
+    'ts_neg' => ['44445550010000000104b0bf843d', '1969-12-31T23:59:59.500000+00:00'],
+    'tstz' => ['4444555001000000010bb18086aceab4aab106f001', '2026-12-15T12:30:45.123456+02:00'],
+    'tstz_neg' => ['4444555001000000010bb180e8a7bfb4aab1069305', '2026-12-15T05:00:00.000000-05:30'],
+    'day' => ['44445550010000000104b284c502', '2026-12-15T00:00:00.000000+00:00'],
+    'day_old' => ['44445550010000000104b2f3e457', '0001-01-01T00:00:00.000000+00:00'],
+    'time' => ['44445550010000000107b3ffbfddeec102', 86399999999],
+    'dec' => ['44445550010000000104c0c41302', '12.50'],
+    'dec_neg' => ['44445550010000000103c00902', '-0.05'],
+    'dec_int' => ['44445550010000000104c0c41300', '1250'],
+    'dec_min' => ['44445550010000000113c1108000000000000000000000000000000000', '-170141183460469231731687303715884105728'],
+    'dec_small' => ['44445550010000000103c0022e', '0.' . str_repeat('0', 45) . '1'],
+    'dec_scale_1024' => ['44445550010000000104c0028008', '0.' . str_repeat('0', 1023) . '1'],
+    'ts_max' => ['4444555001000000010bb0feffffffffffffffff01', '294247-01-10T04:00:54.775807+00:00'],
+    'ts_min' => ['4444555001000000010bb0ffffffffffffffffff01', '-290308-12-21T19:59:05.224192+00:00'],
+    'day_min' => ['44445550010000000106b2ffffffff0f', '-5877641-06-23T00:00:00.000000+00:00'],
+    'tz_max' => ['44445550010000000104b100de5d', '1970-01-05T03:59:00.000000+99:59'],
+    'tz_min' => ['44445550010000000104b100dd5d', '1969-12-27T20:01:00.000000-99:59'],
+];
+foreach ($typed as $name => [$hex, $want]) {
+    $got = dedup_decode(hex2bin($hex));
+    check($iso($got) === $want, "decode $name");
+    check($iso(dedup_decode(hex2bin($hex), true)) === $want, "decode $name assoc");
+    if ($name === 'day_min') {
+        // Read back, but as a timestamp its microseconds do not fit in 64 bits: refused.
+        check(throws(fn() => dedup_encode($got), RuntimeException::class), "encode $name");
+        continue;
+    }
+    check($iso(dedup_decode(dedup_encode([$got]))[0]) === $want, "round trip $name");
+}
+// Outside what PHP can hold: a time of day past 24 h, an offset beyond DateTimeZone's +-99:59, a
+// decimal scale over 1024 (its string would be as long as the scale).
+foreach (['44445550010000000107b380c0ddeec102', '44445550010000000104b100e05d', '44445550010000000104c0028108'] as $hex) {
+    check(throws(fn() => dedup_decode(hex2bin($hex)), RuntimeException::class), "decode edge $hex");
+}
+
+// Encode: any DateTimeInterface, offset 0 -> timestamp, otherwise timestamp with offset; the same
+// bytes the Python binding writes.
+$utc = new DateTimeZone('UTC');
+check(dedup_encode(new DateTimeImmutable('2026-12-15 10:30:45.123456', $utc), false) === hex2bin($typed['ts'][0]), 'encode ts');
+check(dedup_encode(new DateTime('1969-12-31 23:59:59.5', $utc), false) === hex2bin($typed['ts_neg'][0]), 'encode mutable');
+check(dedup_encode(new DateTimeImmutable('2026-12-15 12:30:45.123456+02:00'), false) === hex2bin($typed['tstz'][0]), 'encode tstz');
+check(dedup_encode(new DateTimeImmutable('2026-12-15 05:00:00-05:30'), false) === hex2bin($typed['tstz_neg'][0]), 'encode tstz negative');
+check(dedup_encode(new DateTimeImmutable('2026-12-15 10:30:45.123456', new DateTimeZone('Europe/London')), false) === hex2bin($typed['ts'][0]), 'named zone at offset 0');
+final class Stamp extends DateTimeImmutable {
+}
+check(dedup_encode(new Stamp('2026-12-15 10:30:45.123456', $utc), false) === hex2bin($typed['ts'][0]), 'subclass');
+$rome = new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('Europe/Rome'));
+$back = dedup_decode(dedup_encode(['at' => $rome]));
+check($back->at->format('c') === '2026-12-15T12:00:00+01:00' && $back->at == $rome, 'named zone keeps the offset');
+check(throws(fn() => dedup_encode(new DateTimeImmutable('1900-01-01', new DateTimeZone('Europe/Amsterdam'))), RuntimeException::class), 'offset with seconds');
+check(throws(fn() => dedup_encode(new DateTimeImmutable('@9223372036855')), RuntimeException::class), 'beyond int64 microseconds');
+check(dedup_decode(dedup_encode(new DateTimeImmutable('@9223372036854')))->getTimestamp() === 9223372036854, 'last whole second');
+check(dedup_decode(dedup_encode(new DateTimeImmutable('@-9223372036854')))->getTimestamp() === -9223372036854, 'first whole second');
 
 echo "php: ok\n";
