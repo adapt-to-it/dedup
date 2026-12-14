@@ -1,12 +1,16 @@
 # Releasing
 
 1. Update the version in `Cargo.toml`, `bindings/*/Cargo.toml`, `playground/Cargo.toml`,
-   `bindings/python/pyproject.toml` and `bindings/*/package.json`, then check them:
+   `bindings/python/pyproject.toml`, `bindings/*/package.json` and `PHP_DEDUP_VERSION` in
+   `bindings/php/dedup.c`, then check them:
    `scripts/check-version.sh v0.3.0`.
 2. Create and push the tag: `git tag v0.3.0 && git push origin v0.3.0`.
 3. The **Release** workflow checks that every manifest carries the tag's version, builds wheels
    (Linux x86_64/aarch64, macOS arm64/x86_64, Windows x64), Node addons for the same platforms
-   and the WebAssembly package, and attaches them to a GitHub Release.
+   and the WebAssembly package; on Linux x86_64 and aarch64 (AlmaLinux 8, glibc 2.28) the static
+   C library (`libdedup_c-VERSION-ARCH-linux-glibc.tar.gz`) and the PHP extension, NTS, for
+   PHP 8.2 to 8.5 (`php_dedup-VERSION_phpX.Y-ARCH-linux-glibc-nts.zip`, the names PIE looks for).
+   It attaches them all to a GitHub Release.
 4. If the repository variable `PUBLISH` is `true`, it also publishes:
 
    | registry | package | job |

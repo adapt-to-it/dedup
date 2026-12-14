@@ -55,3 +55,48 @@ jobs:
       - run: sh bindings/wasm/test.sh
       - run: sh bindings/c/test.sh
       - run: sh conformance/all.sh
+      # The PHP job reuses this build of the C library for every PHP version.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: libdedup_c-${{ matrix.os }}
+          path: target/release/libdedup_c.a
+          retention-days: 3
+
+  php:
+    name: php ${{ matrix.php }} ${{ matrix.ts }} (${{ matrix.os }})
+    needs: bindings
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        php: ["8.2", "8.3", "8.4", "8.5"]
+        ts: [nts]
+        include:
+          - os: ubuntu-latest
+            php: "8.4"
+            ts: zts
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: libdedup_c-${{ matrix.os }}
+          path: libdedup
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          extensions: none
+          tools: none
+        env:
+          phpts: ${{ matrix.ts }}
+      - name: check the PHP build (${{ matrix.ts }})
+        run: |
+          php -v
+          test "$(php -r 'echo PHP_ZTS ? "zts" : "nts";')" = "${{ matrix.ts }}"
+      # Plain cc build with -Werror, then phpize && ./configure && make as an installer runs it.
+      - run: sh bindings/php/test.sh
+        env:
+          DEDUP_LIB: libdedup/libdedup_c.a
+      - run: sh bindings/php/test.sh phpize
+        env:
+          DEDUP_LIB: libdedup/libdedup_c.a
