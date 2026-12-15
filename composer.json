@@ -1,0 +1,24 @@
+{
+    "name": "adapt-to-it/dedup",
+    "type": "php-ext",
+    "description": "deDUP: compact binary serialization format with in-message deduplication, columnar encoding and entropy coding (PHP extension)",
+    "keywords": ["serialization", "binary-format", "compression", "deduplication", "json"],
+    "homepage": "https://adapt-to-it.github.io/dedup/",
+    "license": ["MIT", "Apache-2.0"],
+    "require": {
+        "php": ">=8.2,<8.6"
+    },
+    "php-ext": {
+        "extension-name": "dedup",
+        "build-path": "bindings/php",
+        "download-url-method": ["pre-packaged-binary", "composer-default"],
+        "os-families-exclude": ["windows"],
+        "configure-options": [
+            {
+                "name": "with-dedup-lib",
+                "needs-value": true,
+                "description": "Directory of a prebuilt libdedup_c (include/dedup.h, lib/libdedup_c.a); by default configure looks in the repository and builds it with cargo"
+            }
+        ]
+    }
+}

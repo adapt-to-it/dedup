@@ -48,13 +48,13 @@ fn blocks() -> EncodeOptions {
 #[test]
 fn default_options() {
     let r = sample();
-    assert_eq!(decode(&encode(&r, &EncodeOptions::default())).unwrap(), r);
+    assert_eq!(decode(&encode(&r, &EncodeOptions::default()).unwrap()).unwrap(), r);
 }
 
 #[test]
 fn all_levels_off() {
     let r = sample();
-    assert_eq!(decode(&encode(&r, &off())).unwrap(), r);
+    assert_eq!(decode(&encode(&r, &off()).unwrap()).unwrap(), r);
 }
 
 #[test]
@@ -65,22 +65,22 @@ fn each_level_alone() {
         EncodeOptions { value_refs: true, ..off() },
         EncodeOptions { tokens: true, ..off() },
     ] {
-        assert_eq!(decode(&encode(&r, &o)).unwrap(), r, "{o:?}");
+        assert_eq!(decode(&encode(&r, &o).unwrap()).unwrap(), r, "{o:?}");
     }
 }
 
 #[test]
 fn empty_and_single() {
     for r in [vec![], vec![Value::Null], vec![s("x")]] {
-        assert_eq!(decode(&encode(&r, &EncodeOptions::default())).unwrap(), r);
-        assert_eq!(decode(&encode(&r, &blocks())).unwrap(), r);
+        assert_eq!(decode(&encode(&r, &EncodeOptions::default()).unwrap()).unwrap(), r);
+        assert_eq!(decode(&encode(&r, &blocks()).unwrap()).unwrap(), r);
     }
 }
 
 #[test]
 fn blocks_index_crc_copy() {
     let r = sample();
-    let b = encode(&r, &blocks());
+    let b = encode(&r, &blocks()).unwrap();
     assert_eq!(decode(&b).unwrap(), r);
     assert_eq!(decode_block(&b, 0).unwrap(), r[0..3].to_vec());
     assert_eq!(decode_block(&b, 5).unwrap(), r[15..18].to_vec());
@@ -94,7 +94,7 @@ fn block_reader_matches_decode_block() {
     let r = sample();
     // legend copies every 2 blocks: a block read alone must not keep an earlier block's copy
     for o in [blocks(), EncodeOptions { entropy: true, ..blocks() }] {
-        let b = encode(&r, &o);
+        let b = encode(&r, &o).unwrap();
         let reader = BlockReader::new(&b).unwrap();
         assert_eq!(reader.len(), r.len().div_ceil(3));
         assert!(!reader.is_empty());
@@ -104,7 +104,7 @@ fn block_reader_matches_decode_block() {
         }
         assert_eq!(reader.block(reader.len()).unwrap_err(), Error::BadBlock);
     }
-    let plain = encode(&r, &EncodeOptions::default());
+    let plain = encode(&r, &EncodeOptions::default()).unwrap();
     assert_eq!(BlockReader::new(&plain).err(), Some(Error::BadBlock));
 }
 
@@ -112,7 +112,7 @@ fn block_reader_matches_decode_block() {
 fn crc_detects_corruption() {
     let r = sample();
     let o = EncodeOptions { crc: true, ..Default::default() };
-    let mut b = encode(&r, &o);
+    let mut b = encode(&r, &o).unwrap();
     let n = b.len();
     b[n - 5] ^= 0x01; // last data byte, before the 4 CRC bytes
     assert_eq!(decode(&b), Err(Error::Crc));
@@ -121,8 +121,8 @@ fn crc_detects_corruption() {
 #[test]
 fn dedup_pays_off() {
     let r = sample();
-    let full = encode(&r, &EncodeOptions::default()).len();
-    let plain = encode(&r, &off()).len();
+    let full = encode(&r, &EncodeOptions::default()).unwrap().len();
+    let plain = encode(&r, &off()).unwrap().len();
     assert!(full * 10 < plain * 7, "full={full} plain={plain}");
 }
 
@@ -134,11 +134,11 @@ fn level4_entropy() {
         EncodeOptions { entropy: true, ..off() },
         EncodeOptions { entropy: true, ..blocks() },
     ] {
-        assert_eq!(decode(&encode(&r, &o)).unwrap(), r, "{o:?}");
+        assert_eq!(decode(&encode(&r, &o).unwrap()).unwrap(), r, "{o:?}");
     }
     let empty: Vec<dedup::Value> = Vec::new();
     let o = EncodeOptions { entropy: true, ..Default::default() };
-    assert_eq!(decode(&encode(&empty, &o)).unwrap(), empty);
+    assert_eq!(decode(&encode(&empty, &o).unwrap()).unwrap(), empty);
 }
 
 #[test]
@@ -173,16 +173,16 @@ fn float_exact_decimals() {
         }
     }
     for o in [EncodeOptions::default(), EncodeOptions { entropy: true, ..EncodeOptions::default() }] {
-        let back = decode(&encode(&roots, &o)).expect("decode");
+        let back = decode(&encode(&roots, &o).unwrap()).expect("decode");
         assert_eq!(back.len(), roots.len());
         roots.iter().zip(&back).for_each(|(a, b)| same(a, b));
     }
     // -65.61 takes 4 bytes (tag, mantissa, scale) instead of 9
-    let one = encode(&[Value::Float(-65.61)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
-    let wide = encode(&[Value::Float(std::f64::consts::PI)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    let one = encode(&[Value::Float(-65.61)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() }).unwrap();
+    let wide = encode(&[Value::Float(std::f64::consts::PI)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() }).unwrap();
     assert_eq!(wide.len() - one.len(), 5);
     // 43.42027300000001 is one bit pattern above 43.420273: 7 bytes instead of 9
-    let off = encode(&[Value::Float(43.42027300000001)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() });
+    let off = encode(&[Value::Float(43.42027300000001)], &EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() }).unwrap();
     assert_eq!(wide.len() - off.len(), 2);
 }
 
@@ -200,7 +200,7 @@ fn l4_corrupted_never_panics() {
             .collect(),
     ));
     let o = EncodeOptions { entropy: true, value_refs: false, tokens: false, ..Default::default() };
-    let b = encode(&r, &o);
+    let b = encode(&r, &o).unwrap();
     assert_eq!(decode(&b).unwrap(), r);
     for i in 0..b.len() {
         for x in [0x01u8, 0x80, 0xFF] {

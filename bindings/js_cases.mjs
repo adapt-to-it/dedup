@@ -78,5 +78,14 @@ export function run(m, name) {
   assert.deepStrictEqual(m.decodeMany(opt, {}), texts);
   for (const maxBytes of [-1, 1.5, "1", NaN]) assert.throws(() => m.decode(ok, { maxBytes }), /maxBytes/);
   assert.throws(() => m.decode(ok, 5), /opts/);
+  // Nesting: a value at depth 512 (roots at depth 0) round-trips, one deeper is refused, since
+  // no decoder would read it back.
+  const nest = (n, inner) => { let v = inner; for (let i = 0; i < n; i++) v = [v]; return v; };
+  for (const level4 of [true, false]) {
+    for (const v of [nest(512, 1), nest(512, [])]) assert.deepStrictEqual(m.decode(m.encode(v, { level4 })), v);
+    assert.throws(() => m.encode(nest(513, 1), { level4 }), /nesting deeper than 512 levels/);
+    assert.throws(() => m.encode(nest(100000, 1), { level4 }), /nesting deeper than 512 levels/); // no stack overflow
+    assert.throws(() => m.encodeMany([1, { k: nest(512, 1) }], { level4 }), /nesting deeper than 512 levels/);
+  }
   console.log(`${name}: ok`);
 }

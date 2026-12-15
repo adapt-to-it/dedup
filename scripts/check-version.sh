@@ -5,8 +5,10 @@ set -e
 cd "$(dirname "$0")/.."
 want="${1#v}"
 status=0
-for f in Cargo.toml bindings/*/Cargo.toml playground/Cargo.toml bindings/python/pyproject.toml bindings/*/package.json; do
-  v=$(sed -n -E 's/^(version = |  "version": )"([^"]+)".*/\2/p' "$f" | head -1)
+for f in Cargo.toml bindings/*/Cargo.toml playground/Cargo.toml bindings/python/pyproject.toml bindings/*/package.json \
+  bindings/php/dedup.c; do
+  v=$(sed -n -E -e 's/^(version = |  "version": )"([^"]+)".*/\2/p' \
+    -e 's/^#define PHP_DEDUP_VERSION "([^"]+)"/\1/p' "$f" | head -1)
   [ -z "$want" ] && want="$v"
   if [ "$v" != "$want" ]; then
     echo "$f: version $v, expected $want" >&2

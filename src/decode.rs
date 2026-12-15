@@ -592,14 +592,24 @@ fn take64<'a>(r: &mut Reader<'a>, n: u64) -> Result<&'a [u8], Error> {
 mod limits {
     #[test]
     fn excessive_nesting_rejected() {
-        use crate::{encode, EncodeOptions, Value};
-        let mut v = Value::Null;
-        for _ in 0..600 { v = Value::List(vec![v]); }
-        let bytes = encode(&[v], &EncodeOptions::default());
-        assert!(super::decode(&bytes).is_err());
-        let mut ok = Value::Null;
-        for _ in 0..500 { ok = Value::List(vec![ok]); }
-        let bytes = encode(&[ok.clone()], &EncodeOptions::default());
-        assert_eq!(super::decode(&bytes).unwrap(), vec![ok]);
+        use super::MAX_DEPTH;
+        use crate::encode::encode_checked;
+        use crate::{encode, EncodeOptions, Error, Value};
+        let nest = |n: usize, inner: Value| (0..n).fold(inner, |v, _| Value::List(vec![v]));
+        for opts in [EncodeOptions::default(), EncodeOptions { entropy: true, ..Default::default() }] {
+            // The decoder rejects a value at depth > MAX_DEPTH (roots at depth 0) ...
+            let deep = nest(MAX_DEPTH + 1, Value::Null);
+            assert!(super::decode(&encode_checked(&[deep.clone()], &opts)).is_err());
+            // ... and encode refuses to write one, so whatever it writes can be read.
+            assert_eq!(encode(&[deep], &opts), Err(Error::Depth));
+            assert_eq!(encode(&[Value::Int(1), nest(600, Value::Null)], &opts), Err(Error::Depth));
+            let map = Value::Map(vec![("k".into(), nest(MAX_DEPTH, Value::Null))]);
+            assert_eq!(encode(&[map], &opts), Err(Error::Depth));
+            // At the limit: a scalar at depth MAX_DEPTH, an empty container at depth MAX_DEPTH.
+            for ok in [nest(MAX_DEPTH, Value::Null), nest(MAX_DEPTH, Value::List(vec![]))] {
+                let bytes = encode(&[ok.clone()], &opts).unwrap();
+                assert_eq!(super::decode(&bytes).unwrap(), vec![ok]);
+            }
+        }
     }
 }

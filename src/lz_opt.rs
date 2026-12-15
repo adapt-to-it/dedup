@@ -534,9 +534,9 @@ mod tests {
     fn generated_jsonl_roundtrip() {
         let roots = records(40_000);
         let opts = EncodeOptions { entropy: true, optimal: true, ..Default::default() };
-        let bytes = encode(&roots, &opts);
+        let bytes = encode(&roots, &opts).unwrap();
         assert_eq!(decode(&bytes).expect("decode"), roots);
-        let greedy = encode(&roots, &EncodeOptions { entropy: true, ..Default::default() });
+        let greedy = encode(&roots, &EncodeOptions { entropy: true, ..Default::default() }).unwrap();
         assert!(bytes.len() <= greedy.len(), "optimal {} > greedy {}", bytes.len(), greedy.len());
     }
 }

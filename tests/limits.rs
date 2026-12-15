@@ -84,7 +84,7 @@ fn rle_bomb_is_stopped_before_allocating() {
 fn value_references_are_charged() {
     let _g = SERIAL.lock().unwrap();
     let s = Value::Str("x".repeat(10_000));
-    let m = encode(&[Value::List(vec![s; 1000])], &EncodeOptions::default());
+    let m = encode(&[Value::List(vec![s; 1000])], &EncodeOptions::default()).unwrap();
     assert!(m.len() < 20_000, "the string should be shared: {} bytes", m.len());
     let (r, used) = peak(|| decode_with_limit(&m, MIB));
     assert_eq!(r, Err(Error::Limit));
@@ -98,7 +98,7 @@ fn block_access_is_limited() {
     let _g = SERIAL.lock().unwrap();
     let roots = vec![Value::List(vec![Value::Null; 1_000_000]); 3];
     let opts = EncodeOptions { entropy: true, block_roots: 1, index: true, ..Default::default() };
-    let m = encode(&roots, &opts);
+    let m = encode(&roots, &opts).unwrap();
     assert!(m.len() < 1000, "{} bytes", m.len());
     let reader = BlockReader::with_limit(&m, MIB).unwrap();
     assert_eq!(reader.len(), 3);
@@ -132,7 +132,7 @@ fn ordinary_messages_are_unchanged() {
         EncodeOptions { entropy: true, block_roots: 50, index: true, crc: true, legend_copy_every: 2, ..Default::default() },
     ];
     for opts in &levels {
-        let m = encode(&roots, opts);
+        let m = encode(&roots, opts).unwrap();
         assert_eq!(decode_with_limit(&m, 64 * MIB).as_ref(), Ok(&roots), "{opts:?}");
         assert_eq!(decode_with_limit(&m, 1000), Err(Error::Limit), "{opts:?}");
         assert_eq!(decode(&m).as_ref(), Ok(&roots), "{opts:?}");

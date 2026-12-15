@@ -29,7 +29,9 @@ enum {
     DD_ERR_UTF8 = -3,     /* string or key is not UTF-8 */
     DD_ERR_DECODE = -4,   /* invalid message */
     DD_ERR_INTERNAL = -5, /* internal error (panic caught) */
-    DD_ERR_LIMIT = -6     /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
+    DD_ERR_LIMIT = -6,    /* the decoded data would exceed max_bytes (dd_reader_new_limit) */
+    DD_ERR_JSON = -7,     /* invalid JSON (dd_encode_json) */
+    DD_ERR_DEPTH = -8     /* a value inside more than 512 containers: no decoder would accept it */
 };
 
 /* Static text describing a code. Never NULL. */
@@ -55,6 +57,8 @@ int dd_time(dd_writer *w, uint64_t micros);           /* microseconds since midn
 /* Decimal mantissa · 10^-scale; the i128 mantissa in two's complement: (hi << 64) | lo. */
 int dd_decimal(dd_writer *w, int64_t hi, uint64_t lo, uint32_t scale);
 
+/* A value, container or not, inside more than 512 open containers is refused with DD_ERR_DEPTH
+   and the writer is unchanged: the decoder accepts no deeper nesting. */
 int dd_list_begin(dd_writer *w);
 int dd_list_end(dd_writer *w);
 int dd_map_begin(dd_writer *w);
@@ -70,6 +74,14 @@ int dd_map_end(dd_writer *w);
  */
 int dd_writer_finish(dd_writer *w, int level4, uint8_t **out, size_t *out_len);
 void dd_buf_free(uint8_t *buf, size_t len); /* accepts NULL */
+
+/*
+ * Encode one JSON document (UTF-8, explicit length) as a single root, in one call: for callers
+ * where every event costs a foreign call. Integers that fit an int64_t become ints, the other
+ * numbers floats; strings stay strings; objects keep their key order. level4, *out and *out_len
+ * as in dd_writer_finish. Invalid JSON, or nesting deeper than 128 levels: DD_ERR_JSON and no buffer.
+ */
+int dd_encode_json(const char *json, size_t len, int level4, uint8_t **out, size_t *out_len);
 
 /* ---- Reading ---- */
 
@@ -108,7 +120,7 @@ typedef struct dd_reader dd_reader;
 int dd_reader_new(const uint8_t *data, size_t len, dd_reader **out);
 /* Like dd_reader_new, for untrusted input: a few bytes of a compressed message can expand to
    gigabytes. Fails with DD_ERR_LIMIT before the decoded values would take more than about
-   max_bytes of memory (the reader's own events take about as much again). */
+   max_bytes of memory; the reader adds only a small stack for the open containers. */
 int dd_reader_new_limit(const uint8_t *data, size_t len, uint64_t max_bytes, dd_reader **out);
 void dd_reader_free(dd_reader *r); /* accepts NULL */
 

@@ -5,6 +5,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
 
 use ::dedup::{Date, Decimal, EncodeOptions, Value};
+use ::dedup::decode::MAX_DEPTH;
+
+/// The only encode error: a value inside more than MAX_DEPTH containers, which no decoder accepts.
+const TOO_DEEP: &str = "nesting deeper than 512 levels";
 
 /// Days from the proleptic ordinal of `date` (0001-01-01) to 1970-01-01.
 const ORD_EPOCH: i64 = 719_163;
@@ -50,7 +54,12 @@ fn opts(level4: bool, optimal: bool) -> EncodeOptions {
 }
 
 /// Python -> Value. Lists and tuples become list; dicts with str keys keep their order.
-fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>) -> PyResult<Value> {
+/// `depth` is the nesting of `obj` (roots at 0): beyond `MAX_DEPTH` the value is refused before
+/// recursing further, so a deep input can neither overflow the stack nor give an unreadable message.
+fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>, depth: usize) -> PyResult<Value> {
+    if depth > MAX_DEPTH {
+        return Err(PyValueError::new_err(TOO_DEEP));
+    }
     // bool before int (bool is a subclass of int), datetime before date.
     if obj.is_none() {
         Ok(Value::Null)
@@ -68,7 +77,7 @@ fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>) -> PyResult<Value> {
     } else if obj.is_instance_of::<PyList>() || obj.is_instance_of::<PyTuple>() {
         let items = obj
             .try_iter()?
-            .map(|x| to_value(&x?, cx))
+            .map(|x| to_value(&x?, cx, depth + 1))
             .collect::<PyResult<Vec<_>>>()?;
         Ok(Value::List(items))
     } else if let Ok(d) = obj.cast::<PyDict>() {
@@ -77,7 +86,7 @@ fn to_value(obj: &Bound<'_, PyAny>, cx: &Ctx<'_>) -> PyResult<Value> {
             if !k.is_instance_of::<PyString>() {
                 return Err(PyTypeError::new_err("dict keys must be str"));
             }
-            entries.push((k.extract::<String>()?.into(), to_value(&v, cx)?));
+            entries.push((k.extract::<String>()?.into(), to_value(&v, cx, depth + 1)?));
         }
         Ok(Value::Map(entries))
     } else if obj.is_instance(&cx.datetime)? {
@@ -258,6 +267,10 @@ fn read_roots(py: Python<'_>, data: &Bound<'_, PyAny>, max_bytes: Option<u64>) -
     roots.map_err(|e| PyValueError::new_err(format!("{:?}", e)))
 }
 
+fn encode_roots(roots: &[Value], level4: bool, optimal: bool) -> PyResult<Vec<u8>> {
+    ::dedup::encode(roots, &opts(level4, optimal)).map_err(|_| PyValueError::new_err(TOO_DEEP))
+}
+
 #[pyfunction]
 #[pyo3(signature = (obj, level4=true, optimal=false))]
 fn encode<'py>(
@@ -267,8 +280,8 @@ fn encode<'py>(
     optimal: bool,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let cx = Ctx::new(py)?;
-    let roots = vec![to_value(obj, &cx)?];
-    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4, optimal))))
+    let roots = vec![to_value(obj, &cx, 0)?];
+    Ok(PyBytes::new(py, &encode_roots(&roots, level4, optimal)?))
 }
 
 #[pyfunction]
@@ -282,9 +295,9 @@ fn encode_many<'py>(
     let cx = Ctx::new(py)?;
     let roots = objs
         .try_iter()?
-        .map(|x| to_value(&x?, &cx))
+        .map(|x| to_value(&x?, &cx, 0))
         .collect::<PyResult<Vec<_>>>()?;
-    Ok(PyBytes::new(py, &::dedup::encode(&roots, &opts(level4, optimal))))
+    Ok(PyBytes::new(py, &encode_roots(&roots, level4, optimal)?))
 }
 
 #[pyfunction]

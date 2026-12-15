@@ -8,11 +8,12 @@ use ahash::AHashMap;
 
 use crate::tokens::{build_vocab, Part, Vocab};
 use crate::value::{
-    Date, Value, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX, F_LEGEND_PACKED, F_PLAIN, F_SHAPES,
+    Date, Error, Value, B_LEGEND_COPY, B_LEGEND_PACKED, F_CRC, F_ENTROPY, F_INDEX, F_LEGEND_PACKED, F_PLAIN, F_SHAPES,
     F_TOKENS, F_VALUES, MAGIC, T_BYTES,
     T_CONST, T_DATE, T_DEC, T_KMAP, T_LIST, T_MAP, T_NINT, T_REF, T_SHAPE, T_STR, T_TSTR,
     T_UINT, VERSION,
 };
+use crate::decode::MAX_DEPTH;
 use crate::wire::{put_tag, put_varint, put_zvarint, tag_len, varint_len};
 
 /// No id.
@@ -233,7 +234,28 @@ struct Enc {
     scalars_on: bool,
 }
 
-pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
+/// Writes `roots` as one message. Fails with `Error::Depth`, writing nothing, if a value lies
+/// inside more than `MAX_DEPTH` (512) containers: the decoder would reject the message.
+pub fn encode(roots: &[Value], opts: &EncodeOptions) -> Result<Vec<u8>, Error> {
+    if !roots.iter().all(|v| within_depth(v, 0)) {
+        return Err(Error::Depth);
+    }
+    Ok(encode_checked(roots, opts))
+}
+
+/// Whether `v`, at nesting `depth`, and every value inside it are within the decoder's limit:
+/// the decoder rejects a value at depth > `MAX_DEPTH`, roots being at depth 0. The recursion
+/// stops there, so it is bounded however deep the tree.
+fn within_depth(v: &Value, depth: usize) -> bool {
+    depth <= MAX_DEPTH
+        && match v {
+            Value::List(items) => items.iter().all(|x| within_depth(x, depth + 1)),
+            Value::Map(pairs) => pairs.iter().all(|(_, x)| within_depth(x, depth + 1)),
+            _ => true,
+        }
+}
+
+pub(crate) fn encode_checked(roots: &[Value], opts: &EncodeOptions) -> Vec<u8> {
     if opts.plain && opts.entropy && opts.block_roots == 0 && !opts.index && !opts.crc {
         if let Some(out) = encode_plain(roots, PLAIN_BODY, PLAIN_SHAPE_REP, PLAIN_NUMS) {
             return out;
@@ -1003,7 +1025,7 @@ mod tests {
     fn plain_rule() {
         let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
         let is_plain = |roots: &[Value], o: &EncodeOptions| {
-            let msg = encode(roots, o);
+            let msg = encode(roots, o).unwrap();
             assert_eq!(format!("{:?}", crate::decode::decode(&msg).expect("decode")), format!("{roots:?}"));
             msg[5] == F_PLAIN
         };
@@ -1056,7 +1078,7 @@ mod tests {
 
         // normal message: the tag of the empty map is its last byte
         let none = EncodeOptions { shapes: false, value_refs: false, tokens: false, ..EncodeOptions::default() };
-        let mut msg = encode(&[Value::Map(vec![])], &none);
+        let mut msg = encode(&[Value::Map(vec![])], &none).unwrap();
         assert_eq!(msg.last(), Some(&(T_MAP << 4)));
         *msg.last_mut().unwrap() = T_KMAP << 4;
         assert!(decode(&msg).is_err());
@@ -1068,7 +1090,7 @@ mod tests {
         let mut rng = Rng(11);
         let roots: Vec<Value> = (0..500).map(|i| user(&mut rng, i)).collect();
         let opts = EncodeOptions { entropy: true, value_refs: false, tokens: false, index: true, ..EncodeOptions::default() };
-        let bytes = encode(&roots, &opts);
+        let bytes = encode(&roots, &opts).unwrap();
         let back = crate::decode::decode(&bytes).expect("decode");
         assert!(back == roots);
         // the trailing index: 8-byte offset, then the number of blocks
@@ -1086,8 +1108,8 @@ mod tests {
         let l4 = EncodeOptions { entropy: true, block_roots: 1, legend_copy_every: 1, ..plain.clone() };
         let row = |k: i64| Value::Map((0..200).map(|i| (format!("measurement_channel_{i}").into(), Value::Int(i * k))).collect());
         let wide = vec![row(1), row(2), row(3)];
-        let bytes = encode(&wide, &l4);
-        let (n4, n) = (legend_len(&bytes), legend_len(&encode(&wide, &plain)));
+        let bytes = encode(&wide, &l4).unwrap();
+        let (n4, n) = (legend_len(&bytes), legend_len(&encode(&wide, &plain).unwrap()));
         assert!(bytes[5] & crate::value::F_LEGEND_PACKED != 0 && n4 < n / 2, "packed {n4}, §5 form {n}");
         assert!(crate::decode::decode(&bytes).expect("decode") == wide);
         for cut in 6..6 + n4 as usize {
@@ -1102,20 +1124,20 @@ mod tests {
         }
         // a tiny legend stays in the §5 form: same bytes, flag zero
         let small = vec![Value::Map(vec![("a".into(), Value::Int(1))])];
-        let bytes = encode(&small, &l4);
-        assert_eq!(legend_len(&bytes), legend_len(&encode(&small, &plain)));
+        let bytes = encode(&small, &l4).unwrap();
+        assert_eq!(legend_len(&bytes), legend_len(&encode(&small, &plain).unwrap()));
         assert_eq!(bytes[5] & crate::value::F_LEGEND_PACKED, 0);
         assert!(crate::decode::decode(&bytes).expect("decode") == small);
     }
 
     fn check(roots: &[Value], opts: &EncodeOptions) {
-        let fast = encode(roots, opts);
+        let fast = encode(roots, opts).unwrap();
         let reference = encode_ref::encode(roots, &to_ref(opts));
         if opts.tokens {
             // The vocabulary may change (pruning): require a full round trip and no larger size.
             let back = crate::decode::decode(&fast).expect("decode");
             // Compare on the re-encoded bytes: NaN != NaN as Value.
-            assert!(encode(&back, opts) == fast, "round trip failed with {opts:?}");
+            assert!(encode(&back, opts).unwrap() == fast, "round trip failed with {opts:?}");
             assert!(fast.len() <= reference.len(), "heavier than the reference with {opts:?}: {} > {}", fast.len(), reference.len());
         } else {
             assert!(fast == reference, "bytes differ from the reference with {opts:?}");

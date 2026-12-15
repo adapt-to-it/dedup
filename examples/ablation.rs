@@ -92,13 +92,13 @@ fn main() {
         };
         let jl: usize = docs.iter().map(|j| serde_json::to_vec(j).unwrap().len()).sum();
         let roots: Vec<Value> = docs.iter().map(to_dedup).collect();
-        let mut sizes: Vec<usize> = steps.iter().map(|(_, o)| encode(&roots, o).len()).collect();
+        let mut sizes: Vec<usize> = steps.iter().map(|(_, o)| encode(&roots, o).unwrap().len()).collect();
         for (o, level) in [(&l1, 3), (&l1, 19), (&l3, 3), (&l3, 19)] {
-            sizes.push(zstd::bulk::compress(&encode(&roots, o), level).unwrap().len());
+            sizes.push(zstd::bulk::compress(&encode(&roots, o).unwrap(), level).unwrap().len());
         }
         let timed: [(&EncodeOptions, i32); 7] = [(&l1, 0), (&l3, 0), (&l4, 0), (&l1, 3), (&l1, 19), (&l3, 3), (&l3, 19)];
         for (t, (o, level)) in ms.iter_mut().zip(timed) {
-            *t += median_ms(runs, || { let b = encode(&roots, o); if level > 0 { zstd::bulk::compress(&b, level).unwrap(); } });
+            *t += median_ms(runs, || { let b = encode(&roots, o).unwrap(); if level > 0 { zstd::bulk::compress(&b, level).unwrap(); } });
         }
 
         let name = p.file_stem().unwrap().to_string_lossy().to_string();

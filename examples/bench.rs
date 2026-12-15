@@ -331,10 +331,10 @@ fn row(dataset: &'static str, format: &'static str, m: (usize, f64, f64)) -> Row
 fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> Vec<Row> {
     let opts = EncodeOptions::default();
     // deDUP roundtrip: decoding must return exactly the original data.
-    let back = dedup::decode(&dedup::encode(roots, &opts)).expect("decode deDUP");
+    let back = dedup::decode(&dedup::encode(roots, &opts).unwrap()).expect("decode deDUP");
     assert!(back == roots, "deDUP roundtrip differs on dataset {name}");
     let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
-    let back = dedup::decode(&dedup::encode(roots, &l4)).expect("decode deDUP L4");
+    let back = dedup::decode(&dedup::encode(roots, &l4).unwrap()).expect("decode deDUP L4");
     assert!(back == roots, "deDUP L4 roundtrip differs on dataset {name}");
     let raw = serde_json::to_vec(doc).unwrap();
     assert!(unbrotli(&brotli11(&raw)) == raw, "brotli roundtrip differs on dataset {name}");
@@ -385,24 +385,24 @@ fn run_dataset(name: &'static str, doc: &Json, roots: &[Value], runs: usize) -> 
         row(
             name,
             "deDUP",
-            measure(runs, || dedup::encode(roots, &opts), |b| dedup::decode(b).unwrap()),
+            measure(runs, || dedup::encode(roots, &opts).unwrap(), |b| dedup::decode(b).unwrap()),
         ),
         row(
             name,
             "deDUP+zstd",
             measure(
                 runs,
-                || zstd::encode_all(dedup::encode(roots, &opts).as_slice(), 3).unwrap(),
+                || zstd::encode_all(dedup::encode(roots, &opts).unwrap().as_slice(), 3).unwrap(),
                 |b| dedup::decode(&zstd::decode_all(b).unwrap()).unwrap(),
             ),
         ),
-        row(name, "deDUP L4", measure(runs, || dedup::encode(roots, &l4), |b| dedup::decode(b).unwrap())),
+        row(name, "deDUP L4", measure(runs, || dedup::encode(roots, &l4).unwrap(), |b| dedup::decode(b).unwrap())),
         row(
             name,
             "deDUP L4+zstd",
             measure(
                 runs,
-                || zstd::encode_all(dedup::encode(roots, &l4).as_slice(), 3).unwrap(),
+                || zstd::encode_all(dedup::encode(roots, &l4).unwrap().as_slice(), 3).unwrap(),
                 |b| dedup::decode(&zstd::decode_all(b).unwrap()).unwrap(),
             ),
         ),
@@ -463,7 +463,7 @@ fn run_records(name: &'static str, recs: &[Json], runs: usize) -> (Vec<Row>, Str
     let l3 = EncodeOptions::default();
     let l4 = EncodeOptions { entropy: true, ..EncodeOptions::default() };
     for r in &roots {
-        assert!(dedup::decode(&dedup::encode(r, &l4)).expect("decode deDUP L4") == r, "deDUP L4 roundtrip differs on a record of {name}");
+        assert!(dedup::decode(&dedup::encode(r, &l4).unwrap()).expect("decode deDUP L4") == r, "deDUP L4 roundtrip differs on a record of {name}");
     }
     let rows = vec![
         row(name, "JSON", measure_each(runs, n, json, parse)),
@@ -472,8 +472,8 @@ fn run_records(name: &'static str, recs: &[Json], runs: usize) -> (Vec<Row>, Str
         row(name, "JSON+brotli-11", measure_each(runs, n, |i| brotli11(&json(i)), |b| parse(&unbrotli(b)))),
         row(name, "JSON+zstd-3+dict", with_dict(3)),
         row(name, "JSON+zstd-19+dict", with_dict(19)),
-        row(name, "deDUP", measure_each(runs, n, |i| dedup::encode(&roots[i], &l3), |b| dedup::decode(b).unwrap())),
-        row(name, "deDUP L4", measure_each(runs, n, |i| dedup::encode(&roots[i], &l4), |b| dedup::decode(b).unwrap())),
+        row(name, "deDUP", measure_each(runs, n, |i| dedup::encode(&roots[i], &l3).unwrap(), |b| dedup::decode(b).unwrap())),
+        row(name, "deDUP L4", measure_each(runs, n, |i| dedup::encode(&roots[i], &l4).unwrap(), |b| dedup::decode(b).unwrap())),
     ];
     let note = format!("- `{name}`: {n} records measured; dictionary of {} bytes trained on {} other records\n", dict.len(), train.len());
     (rows, note)

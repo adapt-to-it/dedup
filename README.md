@@ -8,7 +8,7 @@
 schema-free alternative to JSON, MessagePack and CBOR. Keys, object shapes and repeated
 values are stored once in a legend that travels inside the message; an optional level adds
 typed columns, LZ matching and Huffman entropy coding. The reference implementation is in
-Rust, with bindings for Python, Node.js, WebAssembly (browser) and C.
+Rust, with bindings for Python, Node.js, WebAssembly (browser), C and PHP.
 
 **[Try it in the browser](https://adapt-to-it.github.io/dedup/)**: paste a JSON document and
 compare deDUP with JSON, MessagePack, gzip, Brotli and zstd. Everything runs locally in
@@ -202,7 +202,11 @@ coding, where context-modelling coders do better.
   of one byte, a long LZ match, a string referenced many times). For input you do not trust use
   `decode_with_limit` (or `decode_block_with_limit`, `BlockReader::with_limit`), which stops with
   `Error::Limit` before passing a memory budget; `decode` has none (SPEC §14). In the bindings:
-  `max_bytes=` in Python, `{ maxBytes }` in Node and WebAssembly, `dd_reader_new_limit` in C.
+  `max_bytes=` in Python, `{ maxBytes }` in Node and WebAssembly, `dd_reader_new_limit` in C,
+  `$max_bytes` in PHP.
+- **Nesting.** The decoder accepts values down to depth 512 (roots at depth 0), and `encode`
+  refuses anything deeper rather than write a message nobody can read: `Error::Depth` in Rust,
+  `DD_ERR_DEPTH` in C, `nesting deeper than 512 levels` in the other bindings.
   The decoder is fuzzed (RELEASING.md).
 - **Canonical encoding** is not defined yet: two conforming encoders may produce different
   bytes for the same data.
@@ -227,14 +231,17 @@ coding, where context-modelling coders do better.
 | Node.js ≥ 18 | [`bindings/node`](bindings/node) | `dedup-format` | `npm install dedup-format` |
 | Browser / WebAssembly | [`bindings/wasm`](bindings/wasm) | `dedup-format-wasm` | `npm install dedup-format-wasm` |
 | C / C++ | [`bindings/c`](bindings/c) | `dedup.h` + `libdedup_c` | build from source |
+| PHP 8.2 – 8.5 | [`bindings/php`](bindings/php) | extension `dedup` | see [PHP](#php) |
 
 Wheels and npm tarballs for each version are also attached to the
-[Releases](https://github.com/adapt-to-it/dedup/releases).
+[Releases](https://github.com/adapt-to-it/dedup/releases), with the static C library and the
+PHP extension for Linux x86_64 and aarch64.
 
 All implementations share one API (`encode`, `decode`, `encode_many`, `decode_many`), with an
 `optimal` option for smaller output at a much slower encoding (`level4 = 2` in C), and pass
 the same [conformance suite](conformance/README.md): 27 cases, 63 encodings and 38 invalid
-messages that must be rejected.
+messages that must be rejected. PHP is the exception for now: `dedup_encode` and `dedup_decode`
+only, and day, time and decimal can be read but not written (see [PHP](#php)).
 
 ```python
 import dedup
@@ -249,6 +256,55 @@ const dedup = require("dedup-format");
 const bytes = dedup.encode({ id: 1, tags: ["a", "b"] });
 dedup.decode(bytes); // { id: 1, tags: ["a", "b"] }
 ```
+
+### PHP
+
+A native extension (C, over `libdedup_c`) for answering HTTP requests in deDUP instead of
+JSON. It maps values the way `json_encode` and `json_decode` do: lists and arrays with keys
+0..n-1 are lists, other arrays and objects are maps (public properties; `JsonSerializable` is
+not called), backed enums write their value.
+
+```php
+header('Content-Type: application/x-dedup');
+echo dedup_encode(['users' => [['id' => 1, 'name' => 'Ada'], ['id' => 2, 'name' => 'Lin']]]);
+
+$data = dedup_decode(file_get_contents('php://input'), assoc: true, max_bytes: 64 << 20);
+```
+
+`dedup_encode(mixed $value, bool $level4 = true, bool $optimal = false): string` and
+`dedup_decode(string $data, bool $assoc = false, ?int $max_bytes = null): mixed`; signatures and
+errors in [`dedup.stub.php`](bindings/php/dedup.stub.php). Pass `max_bytes` for request bodies.
+
+Typed values. Any `DateTimeInterface` is written as a timestamp, with its UTC offset when it is
+not 0 (a named zone such as `Europe/Rome` keeps only the offset of that instant); it is read back
+as a `DateTimeImmutable` in UTC or at that fixed offset. A day is read as a `DateTimeImmutable` at
+midnight UTC, a time of day as an `int` of microseconds since midnight, a decimal as an exact
+`string` (`"12.50"`); PHP has no type that would write them back. Microseconds, the format's
+precision, are kept. Refused with a `RuntimeException`: writing a date beyond ±292 000 years
+(int64 microseconds) or with an offset in seconds (local mean time before 1900 or so); reading
+an offset beyond ±99:59, a time of day past 24 hours or a decimal with more than 1024 decimal
+places.
+
+Installing. The extension is a module of the PHP interpreter, not a Composer library: on a web
+server it must be installed and enabled by whoever administers PHP (on cPanel, WHM or the
+hosting provider), and the web server's PHP must be restarted. On a shared plan where you
+cannot add modules, use the C library through FFI or answer in JSON.
+
+- Linux x86_64 / aarch64, glibc ≥ 2.28 (EL8 and later, Debian 10+, Ubuntu 20.04+): download
+  `php_dedup-VERSION_phpX.Y-ARCH-linux-glibc-nts.zip` from the
+  [Releases](https://github.com/adapt-to-it/dedup/releases), for your PHP version (`php -v`),
+  copy `dedup.so` into `php -r 'echo ini_get("extension_dir");'` and add `extension=dedup` to
+  the server's `php.ini`. Built without thread safety (NTS), which is what PHP-FPM, CGI and
+  cPanel's EA-PHP use.
+- Other systems, or a thread-safe PHP: build from source. With Rust installed,
+  `cd bindings/php && phpize && ./configure && make && sudo make install` builds the library
+  too; without Rust, extract `libdedup_c-VERSION-ARCH-linux-glibc.tar.gz` from the Releases and
+  pass `./configure --with-dedup-lib=DIR`. Windows is not supported yet.
+
+Without the extension, `dd_encode_json` (C) turns JSON text into a message in one call, for
+example through FFI after `json_encode`. Use `json_encode($value, JSON_PRESERVE_ZERO_FRACTION)`:
+without the flag `1.0` becomes `1` and is written as an integer, so it decodes as `int` in every
+language. The extension needs no flag: it writes PHP floats as floats.
 
 ## 7. Reproducing the results
 
@@ -275,6 +331,7 @@ python3 scripts/bench_jsonl.py path/to/folder [--aqr path/to/aqr]   # bench_json
 ```
 
 Development: `cargo test --release` (core), `sh conformance/all.sh` (all implementations),
+`sh bindings/php/test.sh` (PHP extension; `phpize` as argument for the installer's build),
 `sh scripts/build-packages.sh` (packages in `dist/`). The bindings need Python 3 with
 `maturin` in `.venv`, Node.js, the `wasm32-unknown-unknown` target and `wasm-bindgen-cli`
 0.2.130. Release process and fuzzing: [RELEASING.md](RELEASING.md).
