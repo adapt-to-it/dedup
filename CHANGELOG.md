@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 (2026-12-15)
 
 ### Behaviour changes
 - **`encode` refuses nesting the decoder rejects.** A value inside more than 512 containers
   (depth > 512, roots at depth 0) used to be written into a message that no decoder would read
   back. Now nothing is written and every API reports it:
   - Rust: `dedup::encode` returns `Result<Vec<u8>, Error>`, with the new `Error::Depth`
-    (an incompatible change of the signature and of the `Error` enum: the next release is 0.4.0);
+    (an incompatible change of the signature and of the `Error` enum, hence 0.4.0 and not 0.3.1);
   - C: the new code `DD_ERR_DEPTH` (-8), returned by the writer at the event that would open or
     place the value too deep, the writer unchanged;
   - Python `ValueError`, Node and WebAssembly `Error`, PHP `RuntimeException`, all with the

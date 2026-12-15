@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-c"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dedup-format",
  "serde",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-format"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ahash",
  "aho-corasick",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-node"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dedup-format",
  "napi",
@@ -177,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-playground"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "brotli",
  "dedup-format",
@@ -191,7 +191,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-python"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dedup-format",
  "pyo3",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "dedup-wasm"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "dedup-format",
  "js-sys",

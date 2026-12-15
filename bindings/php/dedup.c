@@ -14,7 +14,7 @@
 #include "ext/spl/spl_exceptions.h"
 #include "dedup.h"
 
-#define PHP_DEDUP_VERSION "0.3.0"
+#define PHP_DEDUP_VERSION "0.4.0"
 
 /* Containers nested deeper than this are refused (encode and decode). */
 #define DEDUP_MAX_DEPTH 512
