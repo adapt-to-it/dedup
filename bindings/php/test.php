@@ -152,7 +152,7 @@ for ($round = 0; $round < 2; $round++) {
     unset($e);
 }
 check(memory_get_usage() === $before, 'no leak on error paths');
-check(phpversion('dedup') === '0.3.0', 'module version');
+check(phpversion('dedup') === '0.4.0', 'module version');
 
 // Messages written through the C API: bytes, a day, two roots, no roots.
 check(dedup_decode(hex2bin('444455500100000001046300ff01')) === "\x00\xff\x01", 'bytes');
